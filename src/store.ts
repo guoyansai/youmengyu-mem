@@ -3,12 +3,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
+  absorbRumination,
   duplicateRemoveIds,
   findDuplicateGroups,
   findInvalidEntries,
   findMeaninglessEntries,
+  inspectRumination,
   isExpired,
   normalizeText,
+  planSimilarMerge,
   IssueReport,
 } from './clean';
 import { healConflictText, isTombstone, makeTombstone, stringifyEntry } from './memory-merge';
@@ -46,6 +49,8 @@ const MIN_FACT_LEN = 4;
 const TOMBSTONE_KEEP_MS = 30 * 86400000;
 /** 每次加载最多清理的过期墓碑数，避免一次改太多文件 */
 const TOMBSTONE_PURGE_CAP = 20;
+/** 每次加载最多合并的雷同反刍条数，避免一次改太多文件 */
+const SIMILAR_MERGE_CAP = 8;
 
 export type SortMode = 'relevance' | 'recent' | 'importance' | 'uses';
 
@@ -350,6 +355,7 @@ export class MemoryStore {
     // 确定性排序：创建时间倒序 + id 兜底。多终端合并后顺序一致，注入块 diff 保持稳定
     entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || (a.id < b.id ? -1 : 1));
     this.doc = { version: DOC_VERSION, entries };
+    this.collapseSimilar();
     this.loadHits();
   }
 
@@ -459,6 +465,7 @@ export class MemoryStore {
     if (idx >= 0) this.doc.entries[idx] = next;
     else this.doc.entries.unshift(next);
     this.tokenCache.delete(next.id);
+    if (inspectRumination(next.content).signature) this.collapseSimilar();
     this._onChange.fire();
     return true;
   }
@@ -528,11 +535,28 @@ export class MemoryStore {
     supersedes?: string;
   }): { entry: MemoryEntry; merged: boolean } {
     const now = new Date().toISOString();
-    const content = String(input.content ?? '').trim();
+    let content = String(input.content ?? '').trim();
+    let title = input.title?.trim() || '';
+    const incomingLocked = Boolean(input.pinned) || (input.importance !== undefined && clampImportance(input.importance) >= 5);
+    const absorbed = incomingLocked ? null : absorbRumination(this.doc.entries, { title, content });
+    if (absorbed?.keeperId) {
+      const removeIds = absorbed.removeIds.filter((id) => id !== absorbed.keeperId);
+      if (removeIds.length) this.removeMany(removeIds);
+      const keeper = this.doc.entries.find((e) => e.id === absorbed.keeperId);
+      if (keeper) {
+        if (normalize(keeper.content) !== normalize(absorbed.content) || keeper.title !== absorbed.title) {
+          this.applySimilarUpdate(keeper, absorbed.title, absorbed.content);
+        }
+        return { entry: keeper, merged: true };
+      }
+    } else if (absorbed) {
+      content = absorbed.content;
+      title = absorbed.title;
+    }
     const norm = normalize(content);
     const existing = this.doc.entries.find((e) => normalize(e.content) === norm);
     if (existing) {
-      const nextTitle = input.title || existing.title;
+      const nextTitle = title || existing.title;
       const nextTags = input.tags?.length ? input.tags : existing.tags;
       const nextImportance =
         input.importance !== undefined ? clampImportance(input.importance) : existing.importance;
@@ -565,7 +589,7 @@ export class MemoryStore {
     }
     const entry: MemoryEntry = {
       id: entryId(content),
-      title: input.title?.trim() || '未命名记忆',
+      title: title || '未命名记忆',
       content,
       tags: input.tags?.length ? input.tags : ['other'],
       importance: clampImportance(input.importance ?? 3),
@@ -591,6 +615,47 @@ export class MemoryStore {
     this.doc.entries.unshift(entry);
     this.persistEntry(entry);
     return { entry, merged: false };
+  }
+
+  /**
+   * 折叠雷同的深度反刍：正文改成一条摘要，副本写成墓碑。
+   * 不把整段重复流水塞进版本历史，避免合并之后文件里还留着同一批重复。
+   */
+  private collapseSimilar(): void {
+    const plan = planSimilarMerge(this.doc.entries);
+    let ops = 0;
+    for (const update of plan.updates) {
+      if (ops >= SIMILAR_MERGE_CAP) return;
+      const current = this.doc.entries.find((entry) => entry.id === update.id);
+      if (!current) continue;
+      if (normalize(current.content) === normalize(update.content) && current.title === update.title) continue;
+      this.applySimilarUpdate(current, update.title, update.content);
+      ops += 1;
+    }
+    const room = SIMILAR_MERGE_CAP - ops;
+    if (room <= 0) return;
+    const ids = plan.removeIds.filter((id) => this.doc.entries.some((entry) => entry.id === id)).slice(0, room);
+    if (ids.length) this.removeMany(ids);
+  }
+
+  private applySimilarUpdate(entry: MemoryEntry, title: string, content: string): void {
+    entry.versions = [
+      {
+        title: entry.title,
+        content: '合并前是重复的深度反刍流水，正文已折叠',
+        tags: [...(entry.tags || [])],
+        importance: entry.importance,
+        updatedAt: entry.updatedAt,
+        note: '雷同反刍已合并',
+      },
+      ...(entry.versions || []),
+    ].slice(0, MAX_VERSIONS);
+    entry.title = title;
+    entry.content = content.trim();
+    entry.updatedAt = new Date().toISOString();
+    entry.facts = extractFacts(entry.content);
+    this.tokenCache.delete(entry.id);
+    this.persistEntry(entry);
   }
 
   /** 旧条目被新条目取代：标记归档并建立双向关系 */

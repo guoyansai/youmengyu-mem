@@ -49,6 +49,9 @@
     Object.keys(PAGE).forEach(function (k) {
       if (PAGE[k]) PAGE[k].classList.toggle('off', k !== curTab);
     });
+    var tools = document.getElementById('memtools');
+    if (tools) tools.classList.toggle('off', curTab !== 'memory');
+    if (curTab !== 'memory') closeMenu();
   }
   tabs.addEventListener('click', function (ev) {
     var btn = ev.target.closest('[data-tab]');
@@ -300,8 +303,16 @@
     timer = setTimeout(ask, 180);
   }
 
+  function syncSearch() {
+    if (!q) return;
+    var text = String(q.value || '');
+    var box = q.closest ? q.closest('.search') : null;
+    if (box && box.classList) box.classList.toggle('has-query', text.length > 0);
+    var clearBtn = document.getElementById('qclear');
+    if (clearBtn) clearBtn.classList.toggle('off', text.length === 0);
+  }
   if (q) {
-    q.addEventListener('input', askSoon);
+    q.addEventListener('input', function () { syncSearch(); askSoon(); });
     q.addEventListener('keyup', askSoon);
     q.addEventListener('search', ask);
     q.addEventListener('keydown', function (ev) {
@@ -312,8 +323,13 @@
     });
     var searchBox = q.closest ? q.closest('.search') : null;
     if (searchBox && searchBox.addEventListener) {
-      searchBox.addEventListener('click', function () { q.focus(); });
+      searchBox.addEventListener('click', function (ev) {
+        var t = ev && ev.target;
+        if (t && t.closest && t.closest('button')) return;
+        q.focus();
+      });
     }
+    syncSearch();
   }
   if (sort) sort.addEventListener('change', ask);
   if (space) space.addEventListener('change', ask);
@@ -330,6 +346,38 @@
     var pop = document.getElementById('menupop');
     if (pop) pop.classList.add('off');
   }
+  function placeMenu() {
+    var pop = document.getElementById('menupop');
+    var btn = document.getElementById('menubtn');
+    if (!pop || !btn || !btn.getBoundingClientRect) return;
+    var rect = btn.getBoundingClientRect();
+    var width = pop.offsetWidth || 196;
+    var height = pop.offsetHeight || 220;
+    var viewW = window.innerWidth || 360;
+    var viewH = window.innerHeight || 600;
+    var right = typeof rect.right === 'number' ? rect.right : (rect.left || 0) + (rect.width || 0);
+    var bottom = typeof rect.bottom === 'number' ? rect.bottom : (rect.top || 0) + (rect.height || 0);
+    var top0 = typeof rect.top === 'number' ? rect.top : 0;
+    var left = right - width;
+    if (left < 8) left = 8;
+    if (left + width > viewW - 8) left = Math.max(8, viewW - 8 - width);
+    var top = bottom + 4;
+    if (top + height > viewH - 8) top = Math.max(8, top0 - height - 4);
+    pop.style.top = top + 'px';
+    pop.style.left = left + 'px';
+  }
+  function toggleMenu() {
+    var pop = document.getElementById('menupop');
+    if (!pop) return;
+    if (!pop.classList.contains('off')) { closeMenu(); return; }
+    pop.classList.remove('off');
+    placeMenu();
+  }
+  if (listbox && listbox.addEventListener) listbox.addEventListener('scroll', function () { closeMenu(); });
+  window.addEventListener('resize', function () {
+    var pop = document.getElementById('menupop');
+    if (pop && !pop.classList.contains('off')) placeMenu();
+  });
 
   function showToast(text, kind) {
     toastEl.textContent = text;
@@ -424,13 +472,20 @@
       return;
     }
     if (act === 'menuToggle') {
-      var pop = document.getElementById('menupop');
-      if (pop) pop.classList.toggle('off');
+      closeRowMenu();
+      toggleMenu();
+      return;
+    }
+    if (act === 'searchClear') {
+      if (q) { q.value = ''; q.focus(); }
+      syncSearch();
+      ask();
       return;
     }
     if (act === 'filterToggle') {
       var filters = document.getElementById('filters');
       if (filters) filters.classList.toggle('off');
+      if (el.classList) el.classList.toggle('on', filters ? !filters.classList.contains('off') : false);
       return;
     }
     if (act !== 'menuToggle') closeMenu();
@@ -489,7 +544,12 @@
   });
 
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape') { closeRowMenu(); closeDrawer(); }
+    if (ev.key === 'Escape') {
+      var pop = document.getElementById('menupop');
+      if (pop && !pop.classList.contains('off')) { closeMenu(); return; }
+      closeRowMenu();
+      closeDrawer();
+    }
     if (curTab === 'memory' && ev.key === '/' && document.activeElement !== q) {
       ev.preventDefault();
       q.focus();

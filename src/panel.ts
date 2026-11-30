@@ -1281,7 +1281,7 @@ function renderCleanupDrawer(report: {
       <button class="icon" type="button" data-act="close" title="关闭">${icon('close')}</button>
     </div>
     <p class="muted small">扫描重复、无效、无意义与已过期的记忆，确认后批量清理。置顶条目不会被自动判定为垃圾。</p>
-    ${section('duplicate', '重复数据', '归一化正文完全相同的副本，每组自动保留最完整的一份。', dupTotal, report.duplicateGroups.map((g) => g[0]))}
+    ${section('duplicate', '重复数据', '归一化正文完全相同的副本，每组自动保留最完整的一份。时间戳不同的深度反刍会在打开记忆库时自动合并。', dupTotal, report.duplicateGroups.map((g) => g[0]))}
     ${section('invalid', '无效数据', '正文为空或全空白的条目，无法参与检索与注入。', report.invalid.length, report.invalid)}
     ${section('meaningless', '无意义数据', '有效字符过少、纯符号或占位内容（置顶条目除外）。', report.meaningless.length, report.meaningless)}
     ${section('expired', '已过期数据', '超过过期日期的条目，检索与注入早已跳过，可物理删除腾地方。', report.expired.length, report.expired)}
@@ -1424,7 +1424,7 @@ function renderHtml(
     background: radial-gradient(1100px 380px at 8% -12%, rgba(77,156,247,.10), transparent 62%), var(--bg);
     height: 100%; min-height: 100%; overflow: hidden; display: flex; flex-direction: column;
   }
-  .app { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; margin: 0 auto; padding: 8px 12px 0; }
+  .app { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; margin: 0 auto; padding: 4px 10px 0; }
   .hero {
     display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
     padding: 12px 16px; border: 1px solid var(--border); border-radius: 14px; flex: none;
@@ -1445,6 +1445,7 @@ function renderHtml(
     font-family: inherit; transition: transform .15s ease, border-color .15s ease, filter .15s ease;
   }
   .btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .btn.on { border-color: var(--accent); background: rgba(77,156,247,.16); color: var(--fg); }
   .btn.primary {
     background: linear-gradient(135deg, var(--btn), #6a5cd8); border-color: transparent; color: var(--accent-fg);
     box-shadow: 0 4px 14px rgba(47,111,208,.32);
@@ -1471,15 +1472,29 @@ function renderHtml(
   .stat-num { display: block; font-size: 17px; font-weight: 600; letter-spacing: .4px; }
   .stat-label { color: var(--muted); font-size: 10.5px; }
   .controls {
-    display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; flex: none;
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 6px; flex: none;
   }
   .search {
-    flex: 1 1 220px; display: flex; align-items: center; gap: 8px; background: var(--card);
-    border: 1px solid var(--border); border-radius: 10px; padding: 0 12px; height: 34px; transition: border-color .15s, box-shadow .15s;
+    flex: 1 1 auto; width: 100%; display: flex; align-items: center; gap: 6px;
+    background: rgba(128,128,128,.08); border: 1px solid var(--border); border-radius: 999px;
+    padding: 0 6px 0 10px; height: 30px; transition: border-color .15s, box-shadow .15s, background .15s;
   }
-  .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(77,156,247,.15); }
-  .search .ic { color: var(--muted); pointer-events: none; }
+  .search:focus-within, .search.has-query { border-color: var(--accent); background: var(--card); }
+  .search:focus-within { box-shadow: 0 0 0 3px rgba(77,156,247,.16); }
+  .search .ic { color: var(--muted); pointer-events: none; flex: none; }
   .search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--fg); font-size: 12.5px; height: 100%; font-family: inherit; }
+  .search input::placeholder { color: var(--muted); opacity: .85; }
+  .search-clear {
+    flex: none; width: 18px; height: 18px; border: none; border-radius: 50%; padding: 0;
+    background: transparent; color: var(--muted); cursor: pointer; font: inherit; line-height: 1;
+    display: inline-grid; place-items: center;
+  }
+  .search-clear:hover { background: rgba(128,128,128,.22); color: var(--fg); }
+  .search-count {
+    flex: none; min-width: 18px; height: 18px; padding: 0 6px; border-radius: 999px;
+    background: rgba(77,156,247,.16); color: var(--fg); font-size: 10.5px; font-weight: 600;
+    display: inline-grid; place-items: center;
+  }
   .select {
     height: 34px; background: var(--card); color: var(--fg); border: 1px solid var(--border);
     border-radius: 10px; padding: 0 10px; font-size: 12.5px; font-family: inherit; outline: none; cursor: pointer;
@@ -1566,9 +1581,10 @@ function renderHtml(
   .row-menu .menu-item:hover { background: rgba(128,128,128,.16); }
   .row-menu .menu-item.danger { color: var(--danger); }
   .pager {
-    flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
-    padding: 8px 0 2px;
+    flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap;
+    padding: 4px 0 0;
   }
+  .pager .btn { padding: 3px 8px; font-size: 11.5px; }
   .pager-info { color: var(--muted); font-size: 12px; }
   .icon {
     display: inline-grid; place-items: center; width: 26px; height: 26px; border: none; background: transparent;
@@ -1602,33 +1618,51 @@ function renderHtml(
   .empty p { color: var(--muted); margin: 6px 0; font-size: 12.5px; line-height: 1.7; }
   kbd { background: rgba(128,128,128,.16); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; font-size: 11px; }
   code { background: rgba(128,128,128,.16); border-radius: 5px; padding: 1px 6px; font-size: 11.5px; }
-  .foot { margin: 8px 0 10px; color: var(--muted); font-size: 10.5px; text-align: center; line-height: 1.7; flex: none; }
-  /* 标签页：记忆 / AI 服务（同一侧边栏视图内切换，不另开页面） */
-  .tabs { display: flex; gap: 6px; width: 100%; margin: 0; padding: 8px 12px 0; flex: none; }
-  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex: none; padding: 2px 0 0; }
-  .top-actions { display: flex; gap: 6px; flex: none; }
-  .top-actions .btn { padding: 5px 10px; font-size: 12px; }
-  .topbar h1 { margin: 0; font-size: 14px; font-weight: 600; }
-  .summary { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
-  .filters { flex: none; margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
-  .filters-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .overflow { position: relative; z-index: 8; }
+  .foot {
+    display: flex; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 2px 8px;
+    margin: 2px 0 6px; color: var(--muted); font-size: 10px; line-height: 1.35; text-align: center; flex: none;
+  }
+  .foot-bit { white-space: nowrap; }
+  .foot-bit.path { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .foot code, .foot kbd { font-size: 10px; }
+  /* 标签页和记忆操作并成一行。窄栏放不下时在这一行里换行，不再各自占一段。 */
+  .tabs {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 3px; width: 100%;
+    margin: 0; padding: 4px 8px 0; flex: none; position: relative; z-index: 12;
+  }
+  .tab-group { display: contents; }
+  .mem-tools { display: contents; }
+  .topbar { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; flex: none; padding: 4px 0 0; }
+  .topbar h1 {
+    margin: 0; font-size: 13px; font-weight: 600; min-width: 0; flex: 1 1 120px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .summary { margin: 0; color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .filters { flex: none; margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+  .filters-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .overflow { position: relative; }
+  /* 下拉必须脱离文档流。绝对定位会被后面的列表盖住，和行内菜单一样用 fixed。 */
   .menu-pop {
-    position: absolute; right: 0; top: calc(100% + 4px); z-index: 30;
-    display: flex; flex-direction: column; gap: 4px; min-width: 196px; padding: 6px;
+    position: fixed; z-index: 50; left: 0; top: 0;
+    display: flex; flex-direction: column; gap: 2px; min-width: 188px; padding: 6px;
+    max-height: min(320px, calc(100vh - 16px)); overflow: auto;
     background: var(--card); border: 1px solid var(--border); border-radius: 10px;
-    box-shadow: 0 12px 28px rgba(0,0,0,.22);
+    box-shadow: 0 12px 28px rgba(0,0,0,.28);
   }
   .menu-pop.off { display: none; }
   .menu-pop .btn { justify-content: flex-start; }
   .page { flex: 1; min-height: 0; overflow: auto; width: 100%; margin: 0; padding: 4px 12px 28px; }
   .tab {
     flex: 0 0 auto; border: 1px solid var(--border); background: var(--card2); color: var(--muted);
-    border-radius: 10px; padding: 7px 10px; font-size: 12.5px; font-family: inherit; cursor: pointer;
+    border-radius: 8px; padding: 3px 7px; font-size: 12px; font-family: inherit; cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: all .15s ease;
   }
   .tab:hover { color: var(--fg); border-color: var(--accent); }
   .tab.on { background: rgba(77,156,247,.16); border-color: var(--accent); color: var(--fg); font-weight: 600; }
+  .tabs .btn { padding: 2px 6px; font-size: 11.5px; border-radius: 8px; gap: 3px; }
+  .tabs .btn:hover { transform: none; }
+  .tabs .btn.ai-organize { padding: 3px 9px 3px 8px; box-shadow: 0 3px 10px rgba(11,143,134,.22); }
+  .tabs .overflow .btn { min-width: 28px; justify-content: center; padding-left: 6px; padding-right: 6px; }
   .off { display: none !important; }
   /* AI 服务设置（并入标签页后的页面样式） */
   .page h2 { font-size: 14px; margin: 14px 0 8px; }
@@ -1738,48 +1772,34 @@ function renderHtml(
   ::-webkit-scrollbar-thumb { background: rgba(128,128,128,.3); border-radius: 6px; }
   /* 侧边栏窄视图（WebviewView 常驻约 280~340px） */
   @media (max-width: 420px) {
-    .app, .tabs { padding: 10px 10px 0; }
-    .tabs { margin-bottom: 8px; }
-    #aiapp { padding: 0 10px 40px; }
+    .app, .tabs { padding: 4px 8px 0; }
+    .tabs { margin-bottom: 0; }
+    #aiapp { padding: 0 8px 24px; }
     .hero { padding: 10px 12px; gap: 8px; }
     .logo { width: 34px; height: 34px; font-size: 17px; border-radius: 9px; }
-    h1 { font-size: 14px; }
+    h1, .topbar h1 { font-size: 12.5px; }
     .stats { grid-template-columns: repeat(2, 1fr); gap: 6px; }
     .stat { padding: 6px 9px; }
     .stat-num { font-size: 14.5px; }
-    .search { height: 32px; flex-basis: 100%; }
-    .select, .switch { height: 32px; }
+    .search { height: 30px; }
+    .select, .switch { height: 30px; }
     .row { padding: 0 6px; gap: 6px; }
-    .foot { margin-bottom: 8px; }
+    .foot { margin-bottom: 4px; }
   }
 </style>
 </head>
 <body>
   <nav class="tabs" id="tabs">
-    <button class="tab${on('memory')}" data-tab="memory">${icon('db')}记忆</button>
-    <button class="tab${on('write')}" data-tab="write">${icon('plus')}写入</button>
-    <button class="tab${on('more')}" data-tab="more">${icon('layers')}更多</button>
-  </nav>
-
-  <div class="app${page('memory')}" id="memapp">
-    <header class="topbar">
-      <div>
-        <h1>${esc(panelHeading(repoName))}</h1>
-        <p class="summary"><span id="stats">${renderStats(store)}</span> · 当前 <b id="total">${matched.length}</b> 条</p>
-      </div>
-      <div class="top-actions">
-        <button type="button" class="btn" data-act="aiSettings" title="AI 服务设置：离线 / 在线 / 免费">${icon('gear')}AI设置</button>
-        <button type="button" class="btn ai-organize" data-act="aiOrganize" title="用已配置的 AI 通路立即记录并整理记忆，不占用开发 Agent 的 token">${icon('sparkle')}AI整理</button>
-      </div>
-    </header>
-
-    <section class="controls">
-      <div class="search">
-        ${icon('search')}
-        <input id="q" type="text" placeholder="搜索标题、正文、标签…（按 / 聚焦）" value="${esc(state.query)}" autocomplete="off" enterkeyhint="search">
-      </div>
-      <button type="button" class="btn" data-act="filterToggle" title="标签、空间、排序">筛选</button>
-      <button type="button" class="btn primary" data-act="add">${icon('plus')}新建</button>
+    <div class="tab-group">
+      <button class="tab${on('memory')}" data-tab="memory">${icon('db')}记忆</button>
+      <button class="tab${on('write')}" data-tab="write">${icon('plus')}写入</button>
+      <button class="tab${on('more')}" data-tab="more">${icon('layers')}更多</button>
+    </div>
+    <div class="mem-tools${page('memory')}" id="memtools">
+      <button type="button" class="btn" data-act="aiSettings" title="AI 服务设置：离线 / 在线 / 免费">${icon('gear')}AI设置</button>
+      <button type="button" class="btn ai-organize" data-act="aiOrganize" title="用已配置的 AI 通路立即记录并整理记忆，不占用开发 Agent 的 token">${icon('sparkle')}AI整理</button>
+      <button type="button" class="btn" id="filterbtn" data-act="filterToggle" title="标签、空间、排序">筛选</button>
+      <button type="button" class="btn primary" data-act="add" title="新建记忆">${icon('plus')}新建</button>
       <div class="overflow">
         <button type="button" class="btn" data-act="menuToggle" id="menubtn" title="更多操作">···</button>
         <div class="menu-pop off" id="menupop">
@@ -1792,6 +1812,22 @@ function renderHtml(
           <button type="button" class="btn" data-act="search">${icon('search')}快速搜索</button>
           <button type="button" class="btn" data-act="refresh">${icon('refresh')}刷新</button>
         </div>
+      </div>
+    </div>
+  </nav>
+
+  <div class="app${page('memory')}" id="memapp">
+    <header class="topbar">
+      <h1>${esc(panelHeading(repoName))}</h1>
+      <p class="summary"><span id="stats">${renderStats(store)}</span></p>
+    </header>
+
+    <section class="controls">
+      <div class="search${state.query ? ' has-query' : ''}">
+        ${icon('search')}
+        <input id="q" type="text" placeholder="搜索标题、正文、标签" value="${esc(state.query)}" autocomplete="off" enterkeyhint="search" aria-label="搜索记忆" title="按 / 聚焦">
+        <button type="button" class="search-clear${state.query ? '' : ' off'}" id="qclear" data-act="searchClear" title="清除搜索" aria-label="清除搜索">×</button>
+        <span class="search-count" title="当前结果"><b id="total">${matched.length}</b></span>
       </div>
     </section>
 
@@ -1826,8 +1862,10 @@ function renderHtml(
     </nav>
 
     <footer class="foot">
-      保存在 <code>.youmengyu/memory/long-memory</code>
-      · 点一条看详情 · 每页 ${PAGE_SIZE} 条 · <kbd>Esc</kbd> 关闭
+      <span class="foot-bit path" title=".youmengyu/memory/long-memory">保存在 <code>.youmengyu/memory/long-memory</code></span>
+      <span class="foot-bit">点一条看详情</span>
+      <span class="foot-bit">每页 ${PAGE_SIZE} 条</span>
+      <span class="foot-bit"><kbd>Esc</kbd> 关闭</span>
     </footer>
   </div>
 

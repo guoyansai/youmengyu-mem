@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+### 2026-11-30 16:00 · v0.16.1
+
+- AI：@c:\Users\WEB\.cursor\projects\d-Web-aicodingmem\terminals\1.txt:546-547
+- AI：## 2026-10-26T02:01 深度反刍 - Invalid User API Key（重复 36 次） ## 2026-10-26T03:01 深度反刍 - Invalid User AP…
+
+### 2026-11-30 15:00
+
+- AI：如图 上下两部分的样式有问题 按钮...下拉时菜单被遮住了，上下两部分太大了排版紧凑一些，顶部的按钮可以合到最上面一行，搜索框功能优化美化一下。
+
 ### 2026-11-30 14:00 · v0.15.0
 
 - AI：@c:\Users\WEB\.cursor\projects\d-Web-aicodingmem\terminals\1.txt:238-242

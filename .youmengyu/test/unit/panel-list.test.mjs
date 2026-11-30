@@ -308,6 +308,14 @@ function boot(opts = {}) {
   const selAllBtn = register('selallbtn', 'button');
   const selNoneBtn = register('selnone', 'button');
   const batchDelBtn = register('batchdel', 'button');
+  const menubtn = register('menubtn', 'button');
+  menubtn.dataset.act = 'menuToggle';
+  const menupop = register('menupop', 'div');
+  menupop.classList.add('menu-pop', 'off');
+  menupop.offsetWidth = 196;
+  menupop.offsetHeight = 120;
+  const qclear = register('qclear', 'button');
+  qclear.dataset.act = 'searchClear';
   const tabs = register('tabs', 'nav');
   const memapp = register('memapp', 'div');
   const aiapp = register('aiapp', 'section');
@@ -361,6 +369,7 @@ function boot(opts = {}) {
     messages, q, sort, space, archived, list, listbox, chips, drawer, toastEl, totalEl, selcountEl,
     selmaster, selAllBtn, selNoneBtn, batchDelBtn,
     tabs, memapp, aiapp, overlay, tabAi, pager, pageprev, pagenext, pagecur, pagemax, rowmenu,
+    menubtn, menupop, qclear,
     send, click, acts, document,
   };
 }
@@ -687,4 +696,38 @@ test('列表与抽屉上的交互都会发到对应消息', async () => {
   assert.equal(ui.overlay.classList.contains('show'), true);
   ui.click(ui.drawer.querySelector('[data-act]'));
   assert.equal(ui.overlay.classList.contains('show'), false);
+});
+
+test('更多菜单用固定定位，靠底时翻到按钮上方，滚动列表就收起', () => {
+  assert.match(panelTs, /\.menu-pop\s*\{[^}]*position:\s*fixed/);
+  assert.match(panelTs, /z-index:\s*50/);
+  assert.match(panelJs, /function placeMenu/);
+  assert.match(panelTs, /id="memtools"/);
+  assert.match(panelTs, /class="foot-bit"/);
+  assert.match(panelTs, /id="total">\$\{matched\.length\}/);
+
+  const ui = boot({ viewportH: 200 });
+  ui.menubtn.getBoundingClientRect = () => ({ top: 160, bottom: 184, left: 240, right: 268, width: 28, height: 24 });
+  ui.click(ui.menubtn);
+  assert.equal(ui.menupop.classList.contains('off'), false);
+  const top = parseFloat(ui.menupop.style.top);
+  assert.ok(top < 160, '靠近底部时菜单应翻到按钮上方，避免被列表挡住');
+  ui.listbox.dispatch('scroll', {});
+  assert.equal(ui.menupop.classList.contains('off'), true);
+});
+
+test('搜索可一键清空，结果数留在搜索框', () => {
+  assert.match(panelTs, /id="qclear"/);
+  assert.match(panelTs, /class="search-count"/);
+  assert.match(panelJs, /searchClear/);
+  const ui = boot();
+  assert.equal(ui.qclear.classList.contains('off'), true);
+  ui.q.value = '仓库';
+  ui.q.dispatch('input', {});
+  assert.equal(ui.qclear.classList.contains('off'), false);
+  ui.messages.length = 0;
+  ui.click(ui.qclear);
+  assert.equal(ui.q.value, '');
+  assert.equal(ui.qclear.classList.contains('off'), true);
+  assert.equal(ui.acts('query').at(-1).state.query, '');
 });

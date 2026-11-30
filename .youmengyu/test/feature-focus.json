@@ -1,14 +1,12 @@
 {
-  "title": "查修BUG：面板搜索、AI设置和AI整理",
-  "summary": "查修BUG：搜索按关键词过滤且旧查询不能盖回全量；AI设置和AI整理在当前页面生效；标题改为游梦鱼·长记忆·仓库名。",
-  "type": "查修BUG",
+  "title": "优化：深度反刍雷同记忆自动合并",
+  "summary": "优化：打开记忆库或再次写入时，把只差时间戳和重复次数的深度反刍收成一条，避免列表里堆重复失败。",
+  "type": "优化",
   "files": [
+    "src/clean.ts",
+    "src/store.ts",
     "src/panel.ts",
-    "src/extension.ts",
-    "src/ai/settings-panel.ts",
-    "media/panel.js",
-    ".youmengyu/test/unit/panel-list.test.mjs",
-    ".youmengyu/test/unit/panel-open-fallback.test.mjs"
+    ".youmengyu/test/unit/clean-and-panel.test.mjs"
   ],
-  "testCommand": "node --test .youmengyu/test/unit/panel-list.test.mjs .youmengyu/test/unit/panel-open-fallback.test.mjs .youmengyu/test/unit/ai-service.test.mjs"
+  "testCommand": "node --test .youmengyu/test/unit/clean-and-panel.test.mjs"
 }

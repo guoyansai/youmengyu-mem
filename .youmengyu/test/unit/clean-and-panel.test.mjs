@@ -17,7 +17,7 @@ const readSrc = (f) => fs.readFileSync(path.join(repoRoot, 'src', f), 'utf8');
 const distDir = path.join(repoRoot, 'dist');
 const cleanUrl = 'file:///' + path.join(distDir, 'clean.js').replace(/\\/g, '/');
 
-const { findDuplicateGroups, pickBestOfGroup, findInvalidEntries, findMeaninglessEntries, duplicateRemoveIds, isExpired } =
+const { findDuplicateGroups, pickBestOfGroup, findInvalidEntries, findMeaninglessEntries, duplicateRemoveIds, isExpired, planSimilarMerge, absorbRumination } =
   await import(cleanUrl);
 
 const mk = (over = {}) => ({
@@ -88,9 +88,70 @@ test('过期判定：日期按当天 23:59:59 失效', () => {
   assert.equal(isExpired(none), false);
 });
 
+function rumSection(stamp, count) {
+  return `## ${stamp} 深度反刍\n- Invalid User API Key（重复 ${count} 次）`;
+}
+
+test('雷同反刍：同一条失败只差时间戳和次数，折叠成一条并且再跑不变', () => {
+  const tail = ['- patrol: code-patrol', '', '# 自动巡检：修复 webtuv 的代码健康问题'].join('\n');
+  const dump = [
+    '## 2026-09-30T00:38 深度反刍',
+    tail,
+    rumSection('2026-10-26T02:01', 36),
+    rumSection('2026-10-26T03:01', 34),
+    rumSection('2026-11-10T04:19', 9),
+    '- [（重复 3 次）',
+  ].join('\n');
+  const copy = [tail, rumSection('2026-10-26T02:01', 36), rumSection('2026-10-28T01:00', 23)].join('\n');
+  const lesson = mk({ id: 'lesson', title: '权限目录', content: '权限目录只认 capabilities.list() 的 id。', updatedAt: '2026-11-01T00:00:00.000Z' });
+  const pinned = mk({
+    id: 'pin',
+    title: '2026-10-01T00:00 深度反刍',
+    content: `${rumSection('2026-10-01T00:00', 2)}\n${rumSection('2026-10-02T00:00', 4)}`,
+    pinned: true,
+    updatedAt: '2026-11-02T00:00:00.000Z',
+  });
+  const newer = mk({ id: 'new', title: '2026-09-30T00:38 深度反刍', content: dump, updatedAt: '2026-11-30T00:00:00.000Z' });
+  const older = mk({ id: 'old', title: '2026-09-30T00:38 深度反刍', content: copy, importance: 3, updatedAt: '2026-11-25T00:00:00.000Z' });
+  const plan = planSimilarMerge([newer, older, lesson, pinned]);
+  assert.deepEqual(plan.updates.map((item) => item.id), ['new']);
+  assert.deepEqual(plan.removeIds, ['old']);
+  assert.match(plan.updates[0].title, /^深度反刍：Invalid User API Key$/);
+  assert.match(plan.updates[0].content, /记录 3 条，最近 2026-11-10T04:19 重复 9 次/);
+  assert.match(plan.updates[0].content, /patrol: code-patrol/);
+  assert.match(plan.updates[0].content, /自动巡检：修复 webtuv/);
+  assert.doesNotMatch(plan.updates[0].content, /## 2026-10-26/);
+  assert.doesNotMatch(plan.updates[0].content, /\[（重复/);
+  const again = planSimilarMerge([
+    mk({ id: 'new', title: plan.updates[0].title, content: plan.updates[0].content, updatedAt: '2026-11-30T00:00:00.000Z' }),
+    lesson,
+  ]);
+  assert.equal(again.updates.length, 0);
+  assert.equal(again.removeIds.length, 0);
+});
+
+test('雷同反刍：再次写入同一签名时并进旧条目，相同时间不累加，更新的时间才加一条', () => {
+  const first = mk({
+    id: 'keep',
+    title: '2026-10-26T02:01 深度反刍',
+    content: rumSection('2026-10-26T02:01', 36),
+    updatedAt: '2026-10-26T02:01:00.000Z',
+  });
+  const second = absorbRumination([first], { title: '', content: rumSection('2026-10-26T03:01', 34) });
+  assert.equal(second.keeperId, 'keep');
+  assert.match(second.content, /记录 2 条，最近 2026-10-26T03:01 重复 34 次/);
+  const kept = mk({ id: 'keep', title: second.title, content: second.content, updatedAt: '2026-10-26T03:01:00.000Z' });
+  const same = absorbRumination([kept], { title: '', content: rumSection('2026-10-26T02:01', 36) });
+  assert.match(same.content, /记录 2 条/);
+  const newer = absorbRumination([kept], { title: '', content: rumSection('2026-11-10T04:19', 9) });
+  assert.match(newer.content, /记录 3 条，最近 2026-11-10T04:19 重复 9 次/);
+  const unrelated = absorbRumination([kept], { title: '风格', content: '本仓缩进用 2 空格，字符串用单引号。' });
+  assert.equal(unrelated, null);
+});
+
 test('store/panel/前端脚本的批量管理协议已挂接', () => {
   const store = readSrc('store.ts');
-  for (const token of ['removeMany(ids: string[])', 'analyzeIssues(): IssueReport', 'tagCounts(', 'removeMany([id])']) {
+  for (const token of ['removeMany(ids: string[])', 'analyzeIssues(): IssueReport', 'tagCounts(', 'removeMany([id])', 'collapseSimilar()', 'absorbRumination(']) {
     assert.ok(store.includes(token), `store.ts 缺少 ${token}`);
   }
   const panel = readSrc('panel.ts');

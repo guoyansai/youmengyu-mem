@@ -1,8 +1,8 @@
 {
   "name": "youmengyu-mem",
   "displayName": "游梦鱼·长记忆 (AI Memory for Git Repos)",
-  "description": "给每个 Git 仓库一份可长期积累、可注入 AI 编程助手的本地长记忆。安装后在本仓库内接管数字人的日常编程辅助：记住对话、强化规则、注入守则与焦点、对照代码风格、写开工简报和叙事、起草提交说明。",
-  "version": "0.10.0",
+  "description": "给每个 Git 仓库一份可长期积累、可注入 AI 编程助手的本地长记忆。安装后记住对话、抽出规则、把短记忆写进 AGENTS.md，对照代码风格并起草提交说明，减少重复交代和 token。",
+  "version": "0.15.0",
   "publisher": "youmengyu-mem",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -156,12 +156,6 @@
         "category": "游梦鱼·长记忆"
       },
       {
-        "command": "aimemory.import.youmengyu",
-        "title": "导入游梦鱼数字人记忆（.youmengyu）",
-        "category": "游梦鱼·长记忆",
-        "icon": "$(cloud-download)"
-      },
-      {
         "command": "aimemory.ai.settings",
         "title": "AI 服务设置（离线/在线/免费）",
         "category": "游梦鱼·长记忆",
@@ -181,7 +175,7 @@
       },
       {
         "command": "aimemory.twin.beat",
-        "title": "运行本机一拍（守则 / 风格 / 简报 / 叙事）",
+        "title": "维护仓库记忆（守则 / 风格 / 简报）",
         "category": "游梦鱼·长记忆",
         "icon": "$(pulse)"
       },
@@ -255,7 +249,7 @@
         "aimemory.localTwin": {
           "type": "boolean",
           "default": true,
-          "description": "安装后在当前仓库内接管数字人的日常编程辅助：播种身份与目标（已有文件不覆盖）、对照源码写风格、写开工简报和叙事、把守则与当前焦点注入长记忆，并归档正文完全相同的重复条目。关闭则不再自动跑这一拍"
+          "description": "插件自动维护风格、焦点和重复归档：身份与目标只补缺，风格、简报和叙事按内容变化才写。关闭则不再自动跑这一轮"
         },
         "aimemory.gitMergeDriver": {
           "type": "boolean",
@@ -265,12 +259,12 @@
         "aimemory.youmengyuRoot": {
           "type": "string",
           "default": "D:/Web/asaiwebagent",
-          "description": "游梦鱼数字人仓库根目录（含 .youmengyu/memory，数字人记忆自动导入的数据源）"
+          "description": "已停用。记忆由本插件在当前仓库维护，不再从外部仓库导入"
         },
         "aimemory.youmengyuAutoImport": {
           "type": "boolean",
-          "default": true,
-          "description": "可选的历史迁移：激活时把旧数字人仓库的 .youmengyu 记忆导入当前仓库（同内容幂等合并，仅新增时提示）。日常编程辅助由本插件在当前仓库内完成，不依赖该目录是否存在"
+          "default": false,
+          "description": "已停用，记忆由本插件维护。保持关闭，激活时不再扫描外部仓库、不再批量写入记忆文件"
         }
       }
     },
@@ -289,6 +283,7 @@
   },
   "scripts": {
     "compile": "tsc -p ./",
+    "dev": "npm run compile && node scripts/dev-panel.mjs",
     "asaitest": "npm run compile && node --test \".youmengyu/test/**/*.test.mjs\"",
     "watch": "tsc -watch -p ./",
     "package": "npm run compile && node scripts/stamp-changelog.mjs && vsce package --no-dependencies",

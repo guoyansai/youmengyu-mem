@@ -94,12 +94,12 @@ test('store/panel/前端脚本的批量管理协议已挂接', () => {
     assert.ok(store.includes(token), `store.ts 缺少 ${token}`);
   }
   const panel = readSrc('panel.ts');
-  for (const token of ["case 'loadMore'", "case 'batchDelete'", "case 'scan'", "case 'cleanup'", 'renderCleanupDrawer', 'batchbar']) {
+  for (const token of ["case 'page'", "case 'batchDelete'", "case 'scan'", "case 'cleanup'", 'renderCleanupDrawer', 'batchbar']) {
     assert.ok(panel.includes(token), `panel.ts 缺少批量管理挂点 ${token}`);
   }
   const clientJs = path.join(repoRoot, 'media', 'panel.js');
   const client = fs.readFileSync(clientJs, 'utf8');
-  for (const token of ['虚拟渲染', 'loadMore', 'batchDelete', 'scanReport', 'data-sel', "window.addEventListener('scroll'", 'viewportH()']) {
+  for (const token of ['分页', "type: 'page'", 'batchDelete', 'scanReport', 'data-sel', 'data-act="rowMenu"', 'pageSlice']) {
     assert.ok(client.includes(token), `media/panel.js 缺少 ${token}`);
   }
 });

@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
+import { clipInject } from './memory-merge';
 import { MemoryStore } from './store';
 import { MemoryEntry, TAG_LABEL } from './types';
 
@@ -11,16 +12,15 @@ function tagText(e: MemoryEntry): string {
   return (e.tags || []).map((t) => TAG_LABEL[t] || t).join('/');
 }
 
-/** 把记忆条目渲染为 Markdown 文本块；画像里的条目额外展开事实 */
+/** 把记忆条目渲染为 Markdown 文本块；画像里的条目额外展开事实，正文截短 */
 export function renderEntries(entries: MemoryEntry[], options: { facts?: boolean } = {}): string {
   const lines: string[] = [];
   for (const e of entries) {
     const star = e.pinned ? '⭐ ' : '';
-    lines.push(`- ${star}**${e.title}**（${tagText(e)}·P${e.importance}）: ${e.content.replace(/\r?\n/g, ' ')}`);
+    lines.push(`- ${star}**${e.title}**（${tagText(e)}·P${e.importance}）: ${clipInject(e.content)}`);
     if (options.facts && e.facts?.length) {
-      for (const f of e.facts.slice(0, 3)) lines.push(`  - 事实: ${f}`);
+      for (const f of e.facts.slice(0, 2)) lines.push(`  - 事实: ${clipInject(f, 80)}`);
     }
-    if (e.source) lines.push(`  - 来源: ${e.source}`);
   }
   return lines.join('\n');
 }

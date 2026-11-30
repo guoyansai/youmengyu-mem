@@ -7,9 +7,10 @@
   ],
   "importance": 2,
   "createdAt": "2026-11-25T07:26:33.354Z",
-  "updatedAt": "2026-11-25T07:26:33.354Z",
+  "updatedAt": "2026-11-30T06:55:40.469Z",
   "source": "agent:89cde04f-a1ed-493c-8a03-4f8504706ad4",
   "uses": 0,
+  "pinned": false,
   "space": "agent",
   "facts": [
     "会话 89cde04f-a1ed-493c-8a03-4f8504706ad4",
@@ -28,8 +29,8 @@
     "session": "89cde04f-a1ed-493c-8a03-4f8504706ad4",
     "turns": "7"
   },
-  "archived": false,
-  "isLatest": true,
+  "archived": true,
+  "isLatest": false,
   "relations": [],
   "versions": []
 }

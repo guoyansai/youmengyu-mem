@@ -32,16 +32,19 @@ test('标签页都在插件里，不再用选择框、输入框或文件对话�
   const panel = read('src/panel.ts');
   const ext = read('src/extension.ts');
   const client = read('media/panel.js');
-  for (const id of ['memory', 'compose', 'git', 'profile', 'io', 'ai']) {
+  for (const id of ['memory', 'write', 'more']) {
     assert.match(panel, new RegExp(`data-tab="${id}"`));
   }
-  assert.match(panel, /id="composeapp"/);
-  assert.match(panel, /id="gitapp"/);
-  assert.match(panel, /id="profileapp"/);
-  assert.match(panel, /id="ioapp"/);
+  assert.match(panel, /id="writeapp"/);
+  assert.match(panel, /id="composeform"/);
+  assert.match(panel, /id="gitlist"/);
+  assert.match(panel, /id="profile"/);
+  assert.match(panel, /id="aiapp"/);
+  assert.match(panel, /导入 JSON/);
   assert.match(panel, /id="confirm"/);
+  assert.doesNotMatch(panel, /数字人记忆|导入数字人记忆/);
   assert.match(client, /function setTab/);
-  assert.match(client, /composeapp/);
+  assert.match(client, /writeapp/);
   assert.doesNotMatch(panel, /showQuickPick|showInputBox|showOpenDialog|showSaveDialog|showWarningMessage/);
   assert.match(panel, /createWebviewPanel\(\s*'aimemory\.editor'/);
   assert.doesNotMatch(ext, /showQuickPick|showInputBox|showOpenDialog|showSaveDialog|showWarningMessage|createWebviewPanel/);

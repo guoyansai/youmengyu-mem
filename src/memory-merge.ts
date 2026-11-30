@@ -64,6 +64,15 @@ export function stringifyEntry(raw: Obj): string {
   return `${JSON.stringify(canonicalEntry(raw), null, 2)}\n`;
 }
 
+/** 注入块单条正文上限。长对话和复盘不再整段进 AGENTS.md，省编程 token。 */
+export const INJECT_CLIP = 160;
+
+export function clipInject(text: string, max = INJECT_CLIP): string {
+  const flat = String(text ?? '').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+  if (flat.length <= max) return flat;
+  return `${flat.slice(0, max)}…`;
+}
+
 function stamp(e: Obj): string {
   return String(e.deletedAt || e.updatedAt || e.createdAt || '');
 }

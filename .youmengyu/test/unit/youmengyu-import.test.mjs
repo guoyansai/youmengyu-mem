@@ -16,12 +16,12 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
 const readSrc = (f) => fs.readFileSync(path.join(repoRoot, 'src', f), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 
-test('package.json 注册数字人导入命令与配置项', () => {
+test('命令面板不再提供数字人导入，自动导入默认关闭', () => {
   const cmds = pkg.contributes.commands.map((c) => c.command);
-  assert.ok(cmds.includes('aimemory.import.youmengyu'), '缺少命令 aimemory.import.youmengyu');
+  assert.ok(!cmds.includes('aimemory.import.youmengyu'), '数字人导入命令应已从命令面板移除');
   const props = pkg.contributes.configuration.properties;
-  assert.ok(props['aimemory.youmengyuRoot'], '缺少配置 aimemory.youmengyuRoot');
-  assert.ok(props['aimemory.youmengyuAutoImport'], '缺少配置 aimemory.youmengyuAutoImport');
+  assert.ok(props['aimemory.youmengyuAutoImport'], '配置项保留，避免旧设置读空');
+  assert.equal(props['aimemory.youmengyuAutoImport'].default, false);
 });
 
 test('youmengyu.ts 保持纯函数（不依赖 vscode），导出收集器与解析器', () => {
@@ -33,12 +33,11 @@ test('youmengyu.ts 保持纯函数（不依赖 vscode），导出收集器与解
   assert.ok(/episodic/.test(src), '应注释说明 episodic 运行流水不导入');
 });
 
-test('extension.ts 接入数字人导入：命令 + 自动导入 + 空间', () => {
+test('激活路径不再自动导入外部仓库记忆', () => {
   const src = readSrc('extension.ts');
-  assert.ok(/aimemory\.import\.youmengyu/.test(src), '未注册 aimemory.import.youmengyu');
-  assert.ok(/youmengyuAutoImport/.test(src), '未按配置做激活自动导入');
-  assert.ok(/collectYoumengyuEntries/.test(src), '未调用 collectYoumengyuEntries');
-  assert.ok(/YOUMENGYU_SPACE/.test(src), '未使用数字人空间');
+  assert.ok(!/aimemory\.import\.youmengyu/.test(src), '不应再注册数字人导入命令');
+  assert.ok(!/youmengyuAutoImport/.test(src), '激活时不应再读自动导入开关');
+  assert.ok(!/collectYoumengyuEntries/.test(src), '激活时不应再扫描外部记忆');
 });
 
 test('解析与收集：lessons 分节、procedural 取最新块、core 置顶、幂等合并', async (t) => {

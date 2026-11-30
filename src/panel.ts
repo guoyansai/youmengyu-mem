@@ -8,13 +8,15 @@ import { MEMORY_TAGS, MemoryEntry, MemoryVersion, TAG_LABEL } from './types';
 import { AI_SETTINGS_MSGS, AiSettingsController } from './ai/settings-panel';
 import { buildFullContext, generateInject } from './inject';
 
-type PanelTab = 'memory' | 'compose' | 'git' | 'profile' | 'io' | 'ai';
-
-const PANEL_TABS: PanelTab[] = ['memory', 'compose', 'git', 'profile', 'io', 'ai'];
+type PanelTab = 'memory' | 'write' | 'more';
+/** 旧标签名仍接受，统一折到三页里，避免已打开的视图或命令对不上。 */
+type TabRequest = PanelTab | 'compose' | 'git' | 'profile' | 'io' | 'ai';
 
 function asTab(v: unknown): PanelTab {
   const tab = String(v || '');
-  return (PANEL_TABS as string[]).includes(tab) ? (tab as PanelTab) : 'memory';
+  if (tab === 'write' || tab === 'compose' || tab === 'git') return 'write';
+  if (tab === 'more' || tab === 'profile' || tab === 'io' || tab === 'ai') return 'more';
+  return 'memory';
 }
 
 /** Cursor 的活动栏 webview 经常是一块空白，编辑区面板才能看得见。 */
@@ -45,10 +47,20 @@ const SORT_ITEMS: Array<{ value: SortMode; label: string }> = [
   { value: 'uses', label: '命中次数' },
 ];
 
-/** 虚拟列表分页：每页推给前端的行数（滚动近底部时继续拉取） */
-const PAGE_SIZE = 200;
-/** 首屏 HTML 只带一小页，避免安装后的侧边栏视图被大文档卡住 */
-const FIRST_PAINT = 40;
+/** 列表分页：每页条数。不用虚拟长列表，避免打包后绝对定位行把点击挡住 */
+const PAGE_SIZE = 10;
+/** 首屏 HTML 与分页一致，安装后第一眼就是当前页 */
+const FIRST_PAINT = PAGE_SIZE;
+
+function panelFilterKey(state: PanelState): string {
+  return [state.query, state.tag, state.space, state.sort, state.archived ? '1' : '0'].join('\u0001');
+}
+
+function clampPage(page: number, total: number): number {
+  const count = Math.max(1, Math.ceil(Math.max(0, total) / PAGE_SIZE) || 1);
+  if (!Number.isFinite(page) || page < 1) return 1;
+  return Math.min(count, Math.floor(page));
+}
 /** 打开面板后等侧栏视图解析的时长，超时就在编辑区打开 */
 const VIEW_RESOLVE_MS = 800;
 
@@ -61,9 +73,9 @@ const ACTION_COMMANDS: Record<string, string> = {
   search: 'search',
   export: 'io',
   import: 'io',
-  youmengyu: 'io',
   refresh: 'refresh',
   aiOrganize: 'organize',
+  aiSettings: 'ai',
 };
 
 const ICONS: Record<string, string> = {
@@ -80,6 +92,7 @@ const ICONS: Record<string, string> = {
   clock: '<circle cx="8" cy="8" r="5.6"/><path d="M8 4.9V8l2.3 1.4"/>',
   refresh: '<path d="M13.2 8a5.2 5.2 0 1 1-1.7-3.9M13.2 2.8v3.1H10"/>',
   sparkle: '<path d="M8 1.2l1 3.8L13 6.2 9 7.4 8 11.2 7 7.4 3 6.2l4-1.2zM12.2 9.4l.4 1.5 1.5.4-1.5.4-.4 1.5-.4-1.5-1.5-.4 1.5-.4z"/>',
+  gear: '<circle cx="8" cy="8" r="2.1"/><path d="M8 1.7v1.7M8 12.6v1.7M1.7 8h1.7M12.6 8h1.7M3.5 3.5l1.2 1.2M11.3 11.3l1.2 1.2M12.5 3.5l-1.2 1.2M4.7 11.3l-1.2 1.2"/>',
   book: '<path d="M2.6 3.2h4.2a1.6 1.6 0 0 1 1.6 1.6v8.4a1.4 1.4 0 0 0-1.4-1.4H2.6zM13.4 3.2H9.2a1.6 1.6 0 0 0-1.6 1.6v8.4a1.4 1.4 0 0 1 1.4-1.4h4.4z"/>',
   broom: '<path d="M12.2 2.4l1.4 1.4-4.2 4.2M9.9 5.1l1 1-5.6 5.6c-1 1-2.6 1.6-4 1.6 0-1.4.6-3 1.6-4z"/>',
   check: '<path d="M3 8.6l3.2 3.2L13 5"/>',
@@ -88,6 +101,11 @@ const ICONS: Record<string, string> = {
 
 function icon(name: string, cls = ''): string {
   return `<svg class="ic${cls ? ` ${cls}` : ''}" viewBox="0 0 16 16" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+}
+
+/** 面板标题：游梦鱼·长记忆·仓库名。没有仓库名时只留品牌。 */
+function panelHeading(repoName: string): string {
+  return repoName ? `游梦鱼·长记忆·${repoName}` : '游梦鱼·长记忆';
 }
 
 function esc(s: unknown): string {
@@ -188,20 +206,25 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
   private pendingDetail: string | undefined;
   /** 当前筛选结果的全量 id（虚拟列表分页 + 「全选结果」批量删除的数据源） */
   private resultIds: string[] = [];
-  /** 每次推送结果 +1。过期的 loadMore 回包 epoch 对不上，前端丢弃，避免拼进新列表 */
+  /** 每次推送结果 +1，前端用它丢掉过期回包 */
   private viewEpoch = 0;
+  /** 列表页码，从 1 开始。筛选一变就回到第 1 页 */
+  private page = 1;
   /** 当前标签页。全部页面都在这个侧边栏视图里切换 */
   private tab: PanelTab = 'memory';
   /** AI 服务设置控制器（extension.ts 装配后经 attachAi 注入） */
   private ai?: AiSettingsController;
-  /** 整理与数字人导入由 extension 装配，避免面板去弹系统窗口 */
+  /** 整理由 extension 装配，避免面板去弹系统窗口 */
   private extra: {
     organize?: () => Promise<string>;
-    youmengyu?: (root: string) => Promise<string>;
   } = {};
   private composePreset: { content: string; source: string } = { content: '', source: '' };
-  /** 同一筛选下的结果缓存。loadMore 不再把全库重扫一遍 */
+  /** 同一筛选下的结果缓存。翻页只切当前页，不再把全库重扫一遍 */
   private filteredEntries: MemoryEntry[] | null = null;
+  /** 缓存对应的「条数 + 筛选」。只按条数会把上一次的搜索结果原样返回 */
+  private filterSig = '';
+  /** 后到的旧搜索请求丢掉，避免侧栏和编辑区各发一次空查询把刚输入的词盖掉 */
+  private lastQueryAt = 0;
   private confirms = new Map<string, (ok: boolean) => void>();
   private pendingNote: { text: string; kind?: 'warn' } | undefined;
   private pendingFocus = false;
@@ -218,28 +241,35 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     if (primary) ai.setView(primary);
   }
 
-  bindExtra(extra: { organize?: () => Promise<string>; youmengyu?: (root: string) => Promise<string> }): void {
+  bindExtra(extra: { organize?: () => Promise<string> }): void {
     this.extra = extra;
   }
 
-  /** 打开「AI 服务设置」标签页 */
+  /** 打开「更多」里的 AI 服务设置。已经开着就只切页并推状态，避免整页重绘把设置请求丢掉 */
   showAiSettings(): void {
-    this.openTab('ai');
+    this.tab = 'more';
+    if (!this.alive()) void this.reveal();
+    if (!this.alive()) return;
+    this.post({ type: 'tabState', tab: 'more' });
+    void this.afterTab('more');
   }
 
   /** 切到插件内的某个标签。视图还没创建时记下 tab，首帧 HTML 直接落在这一页 */
-  openTab(tab: PanelTab, preset?: { content?: string; source?: string }): void {
-    this.tab = tab;
+  openTab(tab: TabRequest, preset?: { content?: string; source?: string }): void {
+    this.tab = asTab(tab);
     if (preset) this.composePreset = { content: preset.content || '', source: preset.source || '' };
     void this.reveal();
     if (!this.alive()) return;
-    this.post({ type: 'tabState', tab });
-    void this.afterTab(tab);
+    this.post({ type: 'tabState', tab: this.tab });
+    void this.afterTab(this.tab);
   }
 
   focusSearch(): void {
     this.pendingFocus = true;
-    this.openTab('memory');
+    this.tab = 'memory';
+    if (!this.alive()) void this.reveal();
+    if (!this.alive()) return;
+    this.post({ type: 'tabState', tab: 'memory' });
     this.flushFocus();
   }
 
@@ -328,7 +358,8 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
       enableScripts: true,
       localResourceRoots: [this.context.extensionUri],
     };
-    view.webview.onDidReceiveMessage((msg) => void this.handleMessage(msg));
+    view.webview.onDidReceiveMessage((msg) => void this.handleMessage(msg, view.webview));
+    this.ai?.setView(view.webview);
     this.ensureCursorEditor();
     const primary = this.primaryWebview();
     if (primary) this.ai?.setView(primary);
@@ -340,13 +371,12 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     });
     view.onDidDispose(() => {
       this.painted.delete(view.webview);
+      this.ai?.unwatch(view.webview);
       this.view = undefined;
       this.openId = undefined;
       this.renderedRoot = undefined;
       this.filteredEntries = null;
-      const next = this.primaryWebview();
-      if (next) this.ai?.setView(next);
-      else this.ai?.setView(undefined);
+      this.filterSig = '';
     });
     this.render();
     // Cursor 会丢掉 resolve 同一拍里设置的 html，下一拍再画一次。
@@ -369,6 +399,17 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     if (!this.pendingFocus || !this.alive()) return;
     this.pendingFocus = false;
     this.post({ type: 'focusSearch' });
+  }
+
+  private heading(): string {
+    const root = this.store?.workspaceRoot;
+    return panelHeading(root ? path.basename(root) : '');
+  }
+
+  private applyTitle(): void {
+    const title = this.heading();
+    if (this.view) this.view.title = title;
+    if (this.editor) this.editor.title = title;
   }
 
   private surfaces(): vscode.Webview[] {
@@ -403,17 +444,17 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     }
     const panel = vscode.window.createWebviewPanel(
       'aimemory.editor',
-      '记忆面板',
+      this.heading(),
       vscode.ViewColumn.Active,
       { enableScripts: true, localResourceRoots: [this.context.extensionUri] }
     );
     this.editor = panel;
-    panel.webview.onDidReceiveMessage((msg) => void this.handleMessage(msg));
+    panel.webview.onDidReceiveMessage((msg) => void this.handleMessage(msg, panel.webview));
+    this.ai?.setView(panel.webview);
     panel.onDidDispose(() => {
       this.painted.delete(panel.webview);
+      this.ai?.unwatch(panel.webview);
       if (this.editor === panel) this.editor = undefined;
-      const primary = this.primaryWebview();
-      if (primary) this.ai?.setView(primary);
     });
     const primary = this.primaryWebview();
     if (primary) this.ai?.setView(primary);
@@ -473,12 +514,11 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
   }
 
   private async afterTab(tab: PanelTab): Promise<void> {
-    if (tab === 'ai') await this.ai?.push();
-    if (tab === 'git') this.postGit();
-    if (tab === 'compose') {
+    if (tab === 'more') await this.ai?.push();
+    if (tab === 'write') {
+      this.postGit();
       this.post({ type: 'compose', ...this.composePreset });
     }
-    if (tab === 'io') this.postIo();
   }
 
   /** 同一仓库只渲染一次，切换仓库或首次展示时才重绘。侧栏和编辑区各画一份。 */
@@ -486,6 +526,7 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     const store = this.store;
     const surfaces = this.surfaces();
     if (!surfaces.length) return;
+    this.applyTitle();
     const root = store?.workspaceRoot;
     try {
       if (!root) {
@@ -495,10 +536,21 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
       }
       const pending = surfaces.filter((webview) => !this.painted.has(webview) || this.renderedRoot !== root);
       if (!pending.length) return;
+      if (root && this.renderedRoot && this.renderedRoot !== root) this.page = 1;
       const matched = this.searchAll();
       this.resultIds = matched.map((e) => e.id);
+      this.page = clampPage(this.page, matched.length);
       for (const webview of pending) {
-        webview.html = renderHtml(webview, store!, this.state, this.context, this.tab, this.composePreset, matched);
+        webview.html = renderHtml(
+          webview,
+          store!,
+          this.state,
+          this.context,
+          this.tab,
+          this.composePreset,
+          matched,
+          this.page
+        );
         this.painted.add(webview);
       }
       this.renderedRoot = root;
@@ -518,9 +570,11 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
   private filteredCount = -1;
 
   private searchAll(): MemoryEntry[] {
-    const n = this.store!.entries.length;
-    if (this.filteredEntries && this.filteredCount === n) return this.filteredEntries;
     const state = this.state;
+    const n = this.store!.entries.length;
+    const sig = `${n}\u0001${panelFilterKey(state)}`;
+    if (this.filteredEntries && this.filterSig === sig) return this.filteredEntries;
+    this.filterSig = sig;
     this.filteredCount = n;
     this.filteredEntries = this.store!.search(state.query, {
       tag: state.tag || undefined,
@@ -532,27 +586,33 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     return this.filteredEntries;
   }
 
-  private push(): void {
+  private push(sentAt = 0): void {
     this.filteredEntries = null;
+    this.filterSig = '';
     const store = this.store;
     if (!this.alive() || !store?.workspaceRoot) return;
     const state = this.state;
     const entries = this.searchAll();
     this.resultIds = entries.map((e) => e.id);
+    this.page = clampPage(this.page, entries.length);
     this.viewEpoch += 1;
     const filtered = Boolean(state.query || state.tag || state.space);
     const emptyKind = entries.length ? '' : store.entries.length ? (filtered ? 'filter' : 'view') : 'none';
+    const start = (this.page - 1) * PAGE_SIZE;
     this.post({
       type: 'results',
       epoch: this.viewEpoch,
+      sentAt,
       state,
       emptyKind,
       statsHtml: renderStats(store),
       chipsHtml: renderChips(store, state),
       spacesHtml: renderSpaceOptions(store, state),
       profileHtml: renderProfile(store),
-      rows: entries.slice(0, PAGE_SIZE).map(toRow),
+      rows: entries.slice(start, start + PAGE_SIZE).map(toRow),
       total: entries.length,
+      page: this.page,
+      pageSize: PAGE_SIZE,
     });
   }
 
@@ -560,7 +620,10 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     const store = this.store;
     if (!store || !this.alive()) return;
     const entry = store.entries.find((e) => e.id === id);
-    if (!entry) return;
+    if (!entry) {
+      this.toast('这条记忆已经不在列表里', 'warn');
+      return;
+    }
     this.openId = id;
     this.post({ type: 'editor', html: renderEditor(store, entry) });
   }
@@ -569,7 +632,10 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     const store = this.store;
     if (!store || !this.alive()) return;
     const entry = store.entries.find((e) => e.id === id);
-    if (!entry) return;
+    if (!entry) {
+      this.toast('这条记忆已经不在列表里', 'warn');
+      return;
+    }
     this.openId = id;
     this.post({ type: 'detail', html: renderDetail(store, entry) });
   }
@@ -610,11 +676,6 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     } catch {
       this.post({ type: 'gitList', commits: [], error: '当前目录不是 Git 仓库' });
     }
-  }
-
-  private postIo(): void {
-    const root = vscode.workspace.getConfiguration('aimemory').get<string>('youmengyuRoot', '');
-    this.post({ type: 'ioState', root });
   }
 
   private async createFrom(raw: unknown): Promise<void> {
@@ -722,42 +783,21 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     this.push();
   }
 
-  private async importYoumengyu(root: string): Promise<void> {
-    const dir = root.trim();
-    if (!dir) {
-      this.toast('请填写数字人仓库路径', 'warn');
-      return;
-    }
-    if (!this.extra.youmengyu) {
-      this.toast('导入还没准备好', 'warn');
-      return;
-    }
-    try {
-      this.toast(await this.extra.youmengyu(dir));
-      this.tab = 'memory';
-      this.post({ type: 'tabState', tab: 'memory' });
-      this.push();
-    } catch (err) {
-      this.toast(`导入失败 ${String(err)}`, 'warn');
-    }
-  }
-
   private async runLocalAction(actionKey: string): Promise<void> {
     if (!ACTION_COMMANDS[actionKey]) return;
     switch (actionKey) {
       case 'add':
-        this.openTab('compose');
+        this.openTab('write');
         return;
       case 'search':
         this.focusSearch();
         return;
       case 'git':
-        this.openTab('git');
+        this.openTab('write');
         return;
       case 'import':
       case 'export':
-      case 'youmengyu':
-        this.openTab('io');
+        this.openTab('more');
         return;
       case 'inject':
         await this.injectNow();
@@ -771,6 +811,9 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
         this.render();
         this.push();
         this.toast('已刷新工作区绑定');
+        return;
+      case 'aiSettings':
+        this.showAiSettings();
         return;
       case 'aiOrganize': {
         if (!this.extra.organize) {
@@ -794,11 +837,11 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     );
   }
 
-  private async handleMessage(msg: any): Promise<void> {
-    const webview = this.primaryWebview();
+  private async handleMessage(msg: any, from?: vscode.Webview): Promise<void> {
+    const webview = from || this.primaryWebview();
     if (!webview) return;
     const type = String(msg?.type || '');
-    // AI 服务设置消息：转发给设置控制器（设置不依赖当前工作区）
+    // AI 服务设置消息：转发给设置控制器（设置不依赖当前工作区）。回给发出消息的那一块页面。
     if (AI_SETTINGS_MSGS.includes(type)) {
       void this.ai?.handle(msg, webview);
       return;
@@ -817,8 +860,13 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
     const id = String(msg?.id || '');
     switch (type) {
       case 'query': {
-        this.state = sanitizeState(msg.state);
-        this.push();
+        const sent = Number(msg.sentAt) || 0;
+        if (sent && sent < this.lastQueryAt) break;
+        if (sent) this.lastQueryAt = sent;
+        const next = sanitizeState(msg.state);
+        if (panelFilterKey(next) !== panelFilterKey(this.state)) this.page = 1;
+        this.state = next;
+        this.push(sent);
         if (this.pendingDetail) {
           const pending = this.pendingDetail;
           this.pendingDetail = undefined;
@@ -835,30 +883,10 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
       case 'detail':
         this.postDetail(id);
         break;
-      case 'loadMore': {
-        // 虚拟列表滚动到已加载数据尾部：续推下一页。epoch 对不上说明期间筛选已变，回空包让前端丢弃
-        const epoch = Number(msg.epoch) || 0;
-        const offset = Math.max(0, Number(msg.offset) || 0);
-        if (epoch !== this.viewEpoch) {
-          this.post({
-            type: 'rows',
-            stale: true,
-            epoch,
-            offset,
-            total: this.resultIds.length,
-            rows: [],
-          });
-          break;
-        }
-        const entries = this.searchAll();
-        this.resultIds = entries.map((e) => e.id);
-        this.post({
-          type: 'rows',
-          epoch: this.viewEpoch,
-          offset,
-          total: entries.length,
-          rows: entries.slice(offset, offset + PAGE_SIZE).map(toRow),
-        });
+      case 'page': {
+        const total = this.searchAll().length;
+        this.page = clampPage(Number(msg.page) || 1, total);
+        this.push();
         break;
       }
       case 'copy': {
@@ -870,7 +898,10 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
       }
       case 'pin': {
         const entry = store.entries.find((e) => e.id === id);
-        if (!entry) break;
+        if (!entry) {
+          this.toast('这条记忆已经不在列表里', 'warn');
+          break;
+        }
         const nextPinned = !entry.pinned;
         store.update(entry.id, { pinned: nextPinned });
         this.toast(nextPinned ? '已置顶，进入仓库画像' : '已取消置顶');
@@ -1003,9 +1034,6 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
       case 'importText':
         this.importPlain(String(msg.title || ''), String(msg.content || ''), String(msg.space || ''));
         break;
-      case 'youmengyuGo':
-        await this.importYoumengyu(String(msg.root || ''));
-        break;
       case 'action': {
         await this.runLocalAction(String(msg.action || ''));
         break;
@@ -1020,19 +1048,7 @@ export class MemoryPanel implements vscode.WebviewViewProvider {
 
 function renderStats(store: MemoryStore): string {
   const s = store.stats();
-  const cards: Array<[number, string]> = [
-    [s.total, '记忆总数'],
-    [s.pinned, '置顶（进画像）'],
-    [s.recent, '近 7 天更新'],
-    [s.spaces, '记忆空间'],
-    [s.archived, '已归档'],
-  ];
-  return cards
-    .map(
-      ([num, label]) =>
-        `<div class="stat"><span class="stat-num">${num}</span><span class="stat-label">${esc(label)}</span></div>`
-    )
-    .join('');
+  return `${s.total} 条 · ${s.pinned} 条会注入`;
 }
 
 function renderChips(store: MemoryStore, state: PanelState): string {
@@ -1074,51 +1090,44 @@ function renderProfile(store: MemoryStore): string {
   return `<div class="profile-head">${icon('star')} 仓库画像 <span class="muted">静态 ${statics.length} 条 · 动态 ${dynamic.length} 条</span></div><div class="profile-body">${body}</div>`;
 }
 
-/** 虚拟列表单行 HTML；topPx 提供时输出绝对定位坐标（前端窗口渲染 / 服务端直出共用） */
-function renderRowHtml(r: RowData, topPx?: number): string {
+/** 列表单行。普通文档流里的按钮，点击能落到详情 / 置顶 / 更多，不被下一行盖住 */
+function renderRowHtml(r: RowData): string {
   const tagPills = r.g.map((t) => `<span class="tag">${esc(t)}</span>`).join('');
   const flags = `${r.ar ? '<span class="pill">已归档</span>' : ''}${r.ex ? '<span class="pill warn">已过期</span>' : ''}`;
-  const pos =
-    topPx === undefined
-      ? '' // 无坐标：服务端兜底直出，由 CSS --row-h 决定高度
-      : ` style="top:${topPx}px;height:76px;"`;
-  return `<div class="row${r.pin ? ' pinned' : ''}${r.ar ? ' archived' : ''}"${pos} data-row="${esc(r.id)}">
+  return `<div class="row${r.pin ? ' pinned' : ''}${r.ar ? ' archived' : ''}" data-row="${esc(r.id)}">
     <input type="checkbox" class="row-sel" data-sel="${esc(r.id)}" title="选择">
-    <div class="row-main" data-act="detail" data-id="${esc(r.id)}" title="查看详情">
-      <div class="row-top">
+    <button type="button" class="row-main" data-act="detail" data-id="${esc(r.id)}" title="查看详情">
+      <span class="row-top">
         <span class="row-title">${r.pin ? '⭐ ' : ''}${esc(r.t)}</span>
         <span class="pips" title="重要性 P${r.p}">${pips(r.p)}</span>
-      </div>
-      <div class="row-snippet">${esc(r.c)}</div>
-      <div class="row-meta">${tagPills}${flags}<span class="meta-item">${esc(r.s)}</span><span class="meta-item">${r.u} 次命中</span><span class="meta-item">${esc(r.d)}</span></div>
-    </div>
+      </span>
+      <span class="row-snippet">${esc(r.c)}</span>
+      <span class="row-meta">${tagPills}${flags}<span class="meta-item">${esc(r.s)}</span><span class="meta-item">${r.u} 次命中</span><span class="meta-item">${esc(r.d)}</span></span>
+    </button>
     <div class="row-tools">
-      <button class="icon${r.pin ? ' active' : ''}" data-act="pin" data-id="${esc(r.id)}" title="${r.pin ? '取消置顶' : '置顶'}">${icon('pin')}</button>
-      <button class="icon" data-act="edit" data-id="${esc(r.id)}" title="编辑">${icon('edit')}</button>
-      <button class="icon" data-act="archive" data-id="${esc(r.id)}" title="${r.ar ? '恢复' : '归档'}">${icon('archive')}</button>
-      <button class="icon danger" data-act="delete" data-id="${esc(r.id)}" title="删除">${icon('trash')}</button>
+      <button type="button" class="icon${r.pin ? ' active' : ''}" data-act="pin" data-id="${esc(r.id)}" title="${r.pin ? '取消置顶' : '置顶'}">${icon('pin')}</button>
+      <button type="button" class="icon" data-act="rowMenu" data-id="${esc(r.id)}" title="更多操作">···</button>
     </div>
   </div>`;
 }
 
-/** 无 JS 环境下的首屏兜底：服务端直出前几行（脚本可用后前端会用虚拟列表接管） */
+/** 首屏直出当前页。脚本接管后按同一分页重画，不再铺绝对定位行 */
 function renderInitialRows(rows: RowData[]): string {
-  return rows.map((r, i) => renderRowHtml(r, i * 76)).join('');
+  return rows.map((r) => renderRowHtml(r)).join('');
 }
 
 function emptyHtml(store: MemoryStore, state: PanelState): string {
   if (!store.entries.length) {
     return `<div class="empty">
-      <div class="empty-icon">🐟</div>
+      <div class="empty-icon" aria-hidden="true"></div>
       <div class="empty-title">还没有记忆</div>
-      <p>教训、决策、架构、偏好都能存成记忆，之后一键注入 <code>AGENTS.md</code>，所有 AI 助手开工前自动读完。</p>
-      <p>按 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> 新建，或在编辑器里选中文本右键「将选中文本存为记忆」。</p>
-      <p>记忆按条目跟着仓库自身存在 <code>.youmengyu/memory/long-memory/</code>（与游梦鱼数字人本仓记忆同目录），提交进 Git 即全团队共享。</p>
+      <p>把教训、决策和约定存进来，开工时写进 <code>AGENTS.md</code>。</p>
+      <button type="button" class="btn primary" data-act="add">${icon('plus')}新建记忆</button>
     </div>`;
   }
   const filtered = Boolean(state.query || state.tag || state.space);
   return `<div class="empty">
-      <div class="empty-icon">${filtered ? '🔍' : '🗂️'}</div>
+      <div class="empty-icon" aria-hidden="true"></div>
       <div class="empty-title">${filtered ? '没有匹配的记忆' : '该视图下暂无记忆'}</div>
       <p>${filtered ? '换个关键词，或清空标签 / 空间筛选再试。' : '试试关闭「显示已归档」，或新建一条记忆。'}</p>
     </div>`;
@@ -1320,10 +1329,10 @@ function renderPlaceholder(): string {
 </style>
 </head>
 <body>
-  <div class="icon">🐟</div>
+  <div class="empty-icon" aria-hidden="true"></div>
   <h2>游梦鱼·长记忆</h2>
   <p>请先打开一个工作区（文件夹）。</p>
-  <p>记忆跟着仓库存在 <code>.youmengyu/memory/long-memory/</code>，随 Git 共享给全团队与所有 AI 助手。</p>
+  <p>记忆写在当前仓库里，提交后团队和 AI 助手用同一份。</p>
 </body>
 </html>`;
 }
@@ -1351,7 +1360,8 @@ function renderHtml(
   context: vscode.ExtensionContext,
   tab: PanelTab = 'memory',
   preset: { content: string; source: string } = { content: '', source: '' },
-  matched: MemoryEntry[] = []
+  matched: MemoryEntry[] = [],
+  pageNum = 1
 ): string {
   const nonce = Math.random().toString(36).slice(2) + Date.now().toString(36);
   const clientScript = readClientScript(context);
@@ -1359,9 +1369,11 @@ function renderHtml(
   const page = (id: PanelTab) => (tab === id ? '' : ' off');
   const csp = `default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';`;
   const repoName = store.workspaceRoot ? path.basename(store.workspaceRoot) : '';
-  const storageRel = store.storageFileRel;
-  // 首屏直出真实条数和前几行。统计条不能写死 0，否则全选只能选中 0 条。
-  const initialRows = matched.slice(0, FIRST_PAINT).map(toRow);
+  // 首屏直出当前页。统计条用全量条数，不能写死 0，否则全选只能选中 0 条。
+  const safePage = clampPage(pageNum, matched.length);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+  const initialRows = matched.slice(pageStart, pageStart + FIRST_PAINT).map(toRow);
+  const pageCount = Math.max(1, Math.ceil(matched.length / PAGE_SIZE) || 1);
   const initial = initialRows.length ? renderInitialRows(initialRows) : emptyHtml(store, state);
   const filteredOn = Boolean(state.query || state.tag || state.space);
   const emptyKind = matched.length ? '' : store.entries.length ? (filteredOn ? 'filter' : 'view') : 'none';
@@ -1370,6 +1382,8 @@ function renderHtml(
     rows: initialRows,
     emptyKind,
     state,
+    page: safePage,
+    pageSize: PAGE_SIZE,
   })
     .replace(/</g, '\\u003c')
     .replace(/\u2028/g, '\\u2028')
@@ -1408,9 +1422,9 @@ function renderHtml(
     margin: 0; font-size: 13px; color: var(--fg);
     font-family: var(--vscode-font-family, system-ui, sans-serif);
     background: radial-gradient(1100px 380px at 8% -12%, rgba(77,156,247,.10), transparent 62%), var(--bg);
-    height: 100%; min-height: 100%; overflow: auto; display: flex; flex-direction: column;
+    height: 100%; min-height: 100%; overflow: hidden; display: flex; flex-direction: column;
   }
-  .app { display: flex; flex-direction: column; max-width: 1200px; width: 100%; margin: 0 auto; padding: 16px 20px 0; }
+  .app { display: flex; flex-direction: column; flex: 1; min-height: 0; width: 100%; margin: 0 auto; padding: 8px 12px 0; }
   .hero {
     display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
     padding: 12px 16px; border: 1px solid var(--border); border-radius: 14px; flex: none;
@@ -1464,8 +1478,8 @@ function renderHtml(
     border: 1px solid var(--border); border-radius: 10px; padding: 0 12px; height: 34px; transition: border-color .15s, box-shadow .15s;
   }
   .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(77,156,247,.15); }
-  .search .ic { color: var(--muted); }
-  .search input { flex: 1; border: none; outline: none; background: transparent; color: var(--fg); font-size: 12.5px; height: 100%; font-family: inherit; }
+  .search .ic { color: var(--muted); pointer-events: none; }
+  .search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--fg); font-size: 12.5px; height: 100%; font-family: inherit; }
   .select {
     height: 34px; background: var(--card); color: var(--fg); border: 1px solid var(--border);
     border-radius: 10px; padding: 0 10px; font-size: 12.5px; font-family: inherit; outline: none; cursor: pointer;
@@ -1506,39 +1520,56 @@ function renderHtml(
   .sel-master input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
   .sel-info { color: var(--muted); }
   .sel-info b { color: var(--accent); font-weight: 600; }
-  /* 列表容器：跟随整页滚动（页面本身可滚，区块多时也能全部看到），
-     虚拟列表只渲染可见窗口，画布 #list 由 JS 按总条数撑高 */
+  /* 列表按普通文档流排当前页。绝对定位行在打包后的侧栏里会互相盖住，点击落空 */
   .listbox {
-    flex: none; position: relative;
+    flex: 1; min-height: 0; position: relative; z-index: 1;
     border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--card2);
-    overflow: hidden;
+    overflow: auto;
   }
-  .listbox.is-empty { overflow: visible; background: transparent; border-color: transparent; }
-  #list { position: relative; width: 100%; }
+  .listbox.is-empty { background: transparent; border-color: transparent; }
+  #list { position: relative; width: 100%; height: auto; }
   .row {
-    position: absolute; left: 0; right: 0; height: var(--row-h);
-    display: flex; align-items: center; gap: 10px; padding: 0 12px;
-    border-bottom: 1px solid var(--border); overflow: hidden;
+    position: relative; display: flex; align-items: center; gap: 8px; padding: 0 8px;
+    border-bottom: 1px solid var(--border);
   }
   .row:hover { background: rgba(77,156,247,.07); }
   .row.picked, .row.picked:hover { background: rgba(77,156,247,.12); }
   .row.pinned { box-shadow: inset 3px 0 0 var(--accent); }
   .row.archived { opacity: .58; }
   .row-sel { flex: none; width: 15px; height: 15px; accent-color: var(--accent); cursor: pointer; margin: 0; }
-  .row-main { flex: 1; min-width: 0; cursor: pointer; display: flex; flex-direction: column; gap: 3px; }
+  button.row-main {
+    flex: 1; min-width: 0; cursor: pointer; display: flex; flex-direction: column; gap: 3px;
+    align-items: stretch; border: none; background: transparent; color: inherit; font: inherit;
+    text-align: left; padding: 8px 0; margin: 0;
+  }
   .row-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .row-title { font-size: 12.8px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .pips { display: inline-flex; gap: 3px; flex: none; }
   .pip { width: 5px; height: 5px; border-radius: 50%; background: var(--border); }
   .pip.on { background: linear-gradient(135deg, var(--accent), #a855f7); }
   .row-snippet {
-    color: var(--muted); font-size: 11.8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: block; color: var(--muted); font-size: 11.8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .row-meta { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
   .tag { font-size: 10px; padding: 1px 7px; border-radius: 999px; background: rgba(77,156,247,.14); border: 1px solid rgba(77,156,247,.25); white-space: nowrap; }
   .meta-item { color: var(--muted); font-size: 10.5px; white-space: nowrap; }
-  .row-tools { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity .15s ease; }
-  .row:hover .row-tools, .row:focus-within .row-tools { opacity: 1; }
+  .row-tools { opacity: 1; display: flex; gap: 2px; flex: none; align-items: center; position: relative; z-index: 2; }
+  .row-menu {
+    position: fixed; z-index: 40; display: flex; flex-direction: column; gap: 2px; min-width: 120px; padding: 6px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(0,0,0,.22);
+  }
+  .row-menu .menu-item {
+    display: flex; width: 100%; border: none; background: transparent; color: var(--fg);
+    border-radius: 7px; padding: 6px 8px; font: inherit; text-align: left; cursor: pointer;
+  }
+  .row-menu .menu-item:hover { background: rgba(128,128,128,.16); }
+  .row-menu .menu-item.danger { color: var(--danger); }
+  .pager {
+    flex: none; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+    padding: 8px 0 2px;
+  }
+  .pager-info { color: var(--muted); font-size: 12px; }
   .icon {
     display: inline-grid; place-items: center; width: 26px; height: 26px; border: none; background: transparent;
     color: var(--muted); border-radius: 7px; cursor: pointer; padding: 0; transition: background .15s, color .15s;
@@ -1548,9 +1579,6 @@ function renderHtml(
   .icon.danger:hover { color: var(--danger); }
   .ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
   .list-loading { padding: 40px 0; text-align: center; color: var(--muted); }
-  .load-more { position: sticky; bottom: 0; text-align: center; padding: 6px 0 8px; color: var(--muted); font-size: 11px;
-    background: linear-gradient(transparent, var(--card2) 40%); pointer-events: none; }
-  .load-more.off { display: none; }
   .grow { flex: 1; }
   .muted { color: var(--muted); }
   .small { font-size: 11.5px; }
@@ -1566,14 +1594,34 @@ function renderHtml(
     text-align: center; padding: 52px 20px; margin: 14px; border: 1px dashed var(--border);
     border-radius: var(--radius); background: var(--card);
   }
-  .empty-icon { font-size: 30px; margin-bottom: 10px; }
+  .empty-icon {
+    width: 36px; height: 36px; margin: 0 auto 10px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--card2);
+  }
   .empty-title { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
   .empty p { color: var(--muted); margin: 6px 0; font-size: 12.5px; line-height: 1.7; }
   kbd { background: rgba(128,128,128,.16); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; font-size: 11px; }
   code { background: rgba(128,128,128,.16); border-radius: 5px; padding: 1px 6px; font-size: 11.5px; }
   .foot { margin: 8px 0 10px; color: var(--muted); font-size: 10.5px; text-align: center; line-height: 1.7; flex: none; }
   /* 标签页：记忆 / AI 服务（同一侧边栏视图内切换，不另开页面） */
-  .tabs { display: flex; gap: 6px; max-width: 1200px; width: 100%; margin: 0 auto; padding: 10px 12px 0; flex: none; overflow-x: auto; }
+  .tabs { display: flex; gap: 6px; width: 100%; margin: 0; padding: 8px 12px 0; flex: none; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; flex: none; padding: 2px 0 0; }
+  .top-actions { display: flex; gap: 6px; flex: none; }
+  .top-actions .btn { padding: 5px 10px; font-size: 12px; }
+  .topbar h1 { margin: 0; font-size: 14px; font-weight: 600; }
+  .summary { margin: 2px 0 0; color: var(--muted); font-size: 11.5px; }
+  .filters { flex: none; margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+  .filters-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .overflow { position: relative; z-index: 8; }
+  .menu-pop {
+    position: absolute; right: 0; top: calc(100% + 4px); z-index: 30;
+    display: flex; flex-direction: column; gap: 4px; min-width: 196px; padding: 6px;
+    background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+    box-shadow: 0 12px 28px rgba(0,0,0,.22);
+  }
+  .menu-pop.off { display: none; }
+  .menu-pop .btn { justify-content: flex-start; }
+  .page { flex: 1; min-height: 0; overflow: auto; width: 100%; margin: 0; padding: 4px 12px 28px; }
   .tab {
     flex: 0 0 auto; border: 1px solid var(--border); background: var(--card2); color: var(--muted);
     border-radius: 10px; padding: 7px 10px; font-size: 12.5px; font-family: inherit; cursor: pointer;
@@ -1583,8 +1631,7 @@ function renderHtml(
   .tab.on { background: rgba(77,156,247,.16); border-color: var(--accent); color: var(--fg); font-weight: 600; }
   .off { display: none !important; }
   /* AI 服务设置（并入标签页后的页面样式） */
-  .page { max-width: 1200px; width: 100%; margin: 0 auto; padding: 4px 16px 32px; }
-  .page h2 { font-size: 14px; margin: 12px 0 8px; }
+  .page h2 { font-size: 14px; margin: 14px 0 8px; }
   .git-row { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 12px; }
   .confirm {
     position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
@@ -1592,7 +1639,7 @@ function renderHtml(
     background: var(--card); z-index: 25;
   }
   .confirm p { margin: 0; flex: 1; min-width: 140px; font-size: 12.5px; }
-  #aiapp { max-width: 1200px; width: 100%; margin: 0 auto; padding: 0 20px 48px; }
+  #aiapp { width: 100%; margin: 0; padding: 0 0 24px; }
   #aiapp h2 { font-size: 14px; margin: 18px 0 8px; border-bottom: 1px solid var(--border); padding-bottom: 5px; }
   #aiapp h3.sub { font-size: 12.5px; margin: 12px 0 6px; opacity: .85; }
   #aiapp .card { background: var(--card); border: 1px solid var(--border); border-radius: 9px; padding: 10px 12px; margin-bottom: 10px; }
@@ -1702,10 +1749,7 @@ function renderHtml(
     .stat-num { font-size: 14.5px; }
     .search { height: 32px; flex-basis: 100%; }
     .select, .switch { height: 32px; }
-    :root { --row-h: 84px; }
-    .row { padding: 0 8px; gap: 7px; }
-    .row-tools { opacity: 1; position: absolute; right: 6px; top: 4px; z-index: 2; background: var(--card2); border-radius: 7px; }
-    .row-main { padding-right: 112px; }
+    .row { padding: 0 6px; gap: 6px; }
     .foot { margin-bottom: 8px; }
   }
 </style>
@@ -1713,78 +1757,81 @@ function renderHtml(
 <body>
   <nav class="tabs" id="tabs">
     <button class="tab${on('memory')}" data-tab="memory">${icon('db')}记忆</button>
-    <button class="tab${on('compose')}" data-tab="compose">${icon('plus')}新建</button>
-    <button class="tab${on('git')}" data-tab="git">${icon('book')}提炼</button>
-    <button class="tab${on('profile')}" data-tab="profile">${icon('star')}画像</button>
-    <button class="tab${on('io')}" data-tab="io">${icon('layers')}导入</button>
-    <button class="tab${on('ai')}" data-tab="ai">${icon('sparkle')}AI</button>
+    <button class="tab${on('write')}" data-tab="write">${icon('plus')}写入</button>
+    <button class="tab${on('more')}" data-tab="more">${icon('layers')}更多</button>
   </nav>
 
   <div class="app${page('memory')}" id="memapp">
-    <header class="hero">
-      <div class="brand">
-        <div class="logo">🐟</div>
-        <div>
-          <h1>游梦鱼·长记忆${repoName ? ` · ${esc(repoName)}` : ''}</h1>
-          <div class="repo">${esc(storageRel)} · 教训、决策、架构、偏好与事实 · 随 Git 共享给全团队与所有 AI 助手</div>
-        </div>
+    <header class="topbar">
+      <div>
+        <h1>${esc(panelHeading(repoName))}</h1>
+        <p class="summary"><span id="stats">${renderStats(store)}</span> · 当前 <b id="total">${matched.length}</b> 条</p>
       </div>
-      <div class="hero-actions">
-        <button class="btn primary" data-act="add">${icon('plus')}新建记忆</button>
-        <button class="btn clean" data-act="scan" title="扫描并清理重复 / 无效 / 无意义 / 过期数据">${icon('broom')}一键整理</button>
-        <button class="btn" data-act="inject">${icon('star')}生成注入块</button>
-        <button class="btn ai-organize" data-act="aiOrganize" title="用已配置的 AI 通路立即记录并整理记忆，不占用开发 Agent 的 token">${icon('sparkle')}AI 立即整理记忆</button>
+      <div class="top-actions">
+        <button type="button" class="btn" data-act="aiSettings" title="AI 服务设置：离线 / 在线 / 免费">${icon('gear')}AI设置</button>
+        <button type="button" class="btn ai-organize" data-act="aiOrganize" title="用已配置的 AI 通路立即记录并整理记忆，不占用开发 Agent 的 token">${icon('sparkle')}AI整理</button>
       </div>
     </header>
-
-    <section class="stats" id="stats">${renderStats(store)}</section>
 
     <section class="controls">
       <div class="search">
         ${icon('search')}
-        <input id="q" type="search" placeholder="搜索标题、正文、标签、事实…（按 / 聚焦）" value="${esc(state.query)}" autocomplete="off">
+        <input id="q" type="text" placeholder="搜索标题、正文、标签…（按 / 聚焦）" value="${esc(state.query)}" autocomplete="off" enterkeyhint="search">
       </div>
-      <select id="sort" class="select" title="排序方式">${sortOptions}</select>
-      <select id="space" class="select" title="记忆空间">${renderSpaceOptions(store, state)}</select>
-      <label class="switch" title="包含已归档记忆"><input id="archived" type="checkbox"${state.archived ? ' checked' : ''}><span>显示已归档</span></label>
+      <button type="button" class="btn" data-act="filterToggle" title="标签、空间、排序">筛选</button>
+      <button type="button" class="btn primary" data-act="add">${icon('plus')}新建</button>
+      <div class="overflow">
+        <button type="button" class="btn" data-act="menuToggle" id="menubtn" title="更多操作">···</button>
+        <div class="menu-pop off" id="menupop">
+          <button type="button" class="btn ai-organize" data-act="aiOrganize" title="用已配置的 AI 通路立即记录并整理记忆，不占用开发 Agent 的 token">${icon('sparkle')}AI 立即整理记忆</button>
+          <button type="button" class="btn" data-act="scan" title="扫描并清理重复 / 无效 / 无意义 / 过期数据">${icon('broom')}一键整理</button>
+          <button type="button" class="btn" data-act="inject">${icon('star')}生成注入块</button>
+          <button type="button" class="btn" data-act="copyAll">${icon('copy')}复制全部上下文</button>
+          <button type="button" class="btn" data-act="import">导入 JSON</button>
+          <button type="button" class="btn" data-act="export">导出 JSON</button>
+          <button type="button" class="btn" data-act="search">${icon('search')}快速搜索</button>
+          <button type="button" class="btn" data-act="refresh">${icon('refresh')}刷新</button>
+        </div>
+      </div>
     </section>
 
-    <section class="chips" id="chips" data-tag="${esc(state.tag)}">${renderChips(store, state)}</section>
-
-    <section class="toolbar">
-      <button class="btn" data-act="git">${icon('book')}从 Git 提交提炼</button>
-      <button class="btn" data-act="copyAll">${icon('copy')}复制全部上下文</button>
-      <button class="btn" data-act="import">导入 JSON</button>
-      <button class="btn" data-act="export">导出 JSON</button>
-      <button class="btn" data-act="search">${icon('search')}快速搜索</button>
-      <button class="btn" data-act="youmengyu">${icon('layers')}数字人记忆</button>
-      <button class="btn" data-act="refresh">${icon('refresh')}刷新</button>
+    <section class="filters off" id="filters">
+      <div class="filters-row">
+        <select id="sort" class="select" title="排序方式">${sortOptions}</select>
+        <select id="space" class="select" title="记忆空间">${renderSpaceOptions(store, state)}</select>
+        <label class="switch" title="包含已归档记忆"><input id="archived" type="checkbox"${state.archived ? ' checked' : ''}><span>显示已归档</span></label>
+      </div>
+      <section class="chips" id="chips" data-tag="${esc(state.tag)}">${renderChips(store, state)}</section>
     </section>
 
-    <section class="batchbar">
+    <section class="batchbar off" id="batchbar">
       <label class="sel-master" title="选中当前筛选结果的全部条目">
         <input type="checkbox" id="selmaster"${matched.length ? '' : ' disabled'}>
         <span>全选</span>
       </label>
-      <span class="sel-info" id="selinfo">共 <b id="total">${matched.length}</b> 条 · 已选 <b id="selcount">0</b> 条</span>
+      <span class="sel-info">已选 <b id="selcount">0</b> 条</span>
       <span class="grow"></span>
-      <button type="button" class="btn" id="selallbtn" data-act="selAll" title="选中当前筛选结果的全部条目"${matched.length ? '' : ' disabled'}>全选</button>
       <button type="button" class="btn" id="selnone" data-act="selNone" disabled>清除选择</button>
       <button type="button" class="btn danger" id="batchdel" data-act="batchDelete" title="删除所选（批量）" disabled>${icon('trash')}删除所选</button>
     </section>
 
     <main class="listbox" id="listbox">
-      <div id="list"${initialRows.length ? ` style="height:${initialRows.length * 76}px;"` : ''}>${initial}</div>
-      <div class="load-more off" id="loadmore">滚动加载更多…</div>
+      <div id="list">${initial}</div>
     </main>
+    <nav class="pager${matched.length ? '' : ' off'}" id="pager" aria-label="记忆分页">
+      <button type="button" class="btn" id="pageprev" data-act="pagePrev"${safePage <= 1 ? ' disabled' : ''}>上一页</button>
+      <span class="pager-info">第 <b id="pagecur">${safePage}</b> / <b id="pagemax">${pageCount}</b> 页</span>
+      <span class="muted small">每页 ${PAGE_SIZE} 条</span>
+      <button type="button" class="btn" id="pagenext" data-act="pageNext"${safePage >= pageCount ? ' disabled' : ''}>下一页</button>
+    </nav>
 
     <footer class="foot">
-      数据保存在 <code>${esc(storageRel)}</code>，提交进 Git 即全团队、全 AI 共享同一份记忆。
-      <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd> 搜索 · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> 新建 · <kbd>/</kbd> 聚焦搜索 · <kbd>Esc</kbd> 关闭抽屉
+      保存在 <code>.youmengyu/memory/long-memory</code>
+      · 点一条看详情 · 每页 ${PAGE_SIZE} 条 · <kbd>Esc</kbd> 关闭
     </footer>
   </div>
 
-  <section id="composeapp" class="page${page('compose')}">
+  <section id="writeapp" class="page${page('write')}">
     <h2>${icon('plus')} 新建记忆</h2>
     <form id="composeform">
       <label class="field"><span>标题</span><input name="title" placeholder="留空则用正文首行"></label>
@@ -1797,11 +1844,8 @@ function renderHtml(
       <div class="field"><span>标签</span><div class="tagpick">${renderTagPicks()}</div></div>
       <div class="drawer-actions"><button type="button" class="btn primary" data-act="create">保存到本仓库</button></div>
     </form>
-  </section>
-
-  <section id="gitapp" class="page${page('git')}">
     <h2>${icon('book')} 从 Git 提交提炼</h2>
-    <p class="muted small">勾选踩坑或重大变更，直接写成记忆。不打开选择框。</p>
+    <p class="muted small">勾选踩坑或重大变更，直接写成记忆。</p>
     <label class="field"><span>写入空间</span><input id="gitspace" placeholder="默认"></label>
     <div id="gitlist"><p class="muted">打开这一页时读取最近 30 条提交…</p></div>
     <div class="drawer-actions">
@@ -1810,13 +1854,10 @@ function renderHtml(
     </div>
   </section>
 
-  <section id="profileapp" class="page${page('profile')}">
+  <section id="moreapp" class="page${page('more')}">
     <h2>${icon('star')} 仓库画像</h2>
-    <p class="muted small">置顶和 P5 会整段注入 AGENTS.md。点一条可看详情。</p>
+    <p class="muted small">置顶和 P5 会写进 AGENTS.md，正文只保留短句，少占编程 token。点一条可看详情。</p>
     <div class="profile" id="profile">${renderProfile(store)}</div>
-  </section>
-
-  <section id="ioapp" class="page${page('io')}">
     <h2>${icon('layers')} 导入 / 导出</h2>
     <label class="field"><span>JSON</span><textarea id="iojson" rows="6" placeholder="粘贴记忆 JSON，或点下面的按钮把当前记忆填进来"></textarea></label>
     <div class="drawer-actions">
@@ -1828,13 +1869,16 @@ function renderHtml(
     <label class="field"><span>正文</span><textarea id="iomd" rows="5" placeholder="把一段教训或约定贴在这里"></textarea></label>
     <label class="field"><span>空间</span><input id="iospace" placeholder="默认"></label>
     <div class="drawer-actions"><button type="button" class="btn primary" data-act="importText">导入这条正文</button></div>
-    <label class="field"><span>数字人仓库路径（含 .youmengyu/memory）</span><input id="ioroot" placeholder="D:/Web/asaiwebagent"></label>
-    <div class="drawer-actions"><button type="button" class="btn" data-act="youmengyuGo">导入数字人记忆</button></div>
+    <h2>${icon('sparkle')} AI 服务</h2>
+    <section id="aiapp"><p class="muted">正在加载 AI 服务设置…</p></section>
   </section>
-
-  <section id="aiapp" class="${page('ai')}"><p class="muted">正在加载 AI 服务设置…</p></section>
   ${clientScript ? '' : '<p class="empty-title">面板脚本没有打进安装包。页面能看，按钮暂时不会动。请重新打包安装。</p>'}
 
+  <div class="row-menu off" id="rowmenu" role="menu">
+    <button type="button" class="menu-item" data-act="edit" data-id="">编辑</button>
+    <button type="button" class="menu-item" data-act="archive" data-id="">归档</button>
+    <button type="button" class="menu-item danger" data-act="delete" data-id="">删除</button>
+  </div>
   <div class="confirm off" id="confirm">
     <p id="confirmtext"></p>
     <button type="button" class="btn danger" id="confirmok" data-act="confirmYes">确认</button>

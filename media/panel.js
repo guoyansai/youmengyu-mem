@@ -1,9 +1,8 @@
 /* 记忆面板前端脚本：独立文件，便于语法校验与打包（改动后请跑 npm run asaitest）
  *
- * 性能设计（支持百万级条目）：
- *  - 列表用虚拟渲染：滚动容器 #listbox，画布 #list 按总条数撑高，只渲染可见窗口 ±缓冲
- *  - 数据分页：首屏 200 行，滚动近尾部时向宿主发 loadMore 续拉下一页
- *  - 批量管理：勾选走 id 集合；「全选」只记标记，取消的几条放 except，删除时由宿主按当前筛选重算
+ * 分页展示，默认每页 10 条。行是普通文档流里的按钮，
+ * 打包进侧栏后点击能打开详情，置顶和更多也不会被下一行盖住。
+ * 批量管理：勾选走 id 集合；「全选」只记标记，取消的几条放 except，删除时由宿主按当前筛选重算。
  */
 (function () {
   var vscode = typeof acquireVsCodeApi === 'function' ? acquireVsCodeApi() : { postMessage: function () {} };
@@ -13,7 +12,6 @@
   var archived = document.getElementById('archived');
   var list = document.getElementById('list');
   var listbox = document.getElementById('listbox');
-  var loadmore = document.getElementById('loadmore');
   var chips = document.getElementById('chips');
   var stats = document.getElementById('stats');
   var profile = document.getElementById('profile');
@@ -36,20 +34,21 @@
   var curTab = 'memory';
   var PAGE = {
     memory: memapp,
-    compose: document.getElementById('composeapp'),
-    git: document.getElementById('gitapp'),
-    profile: document.getElementById('profileapp'),
-    io: document.getElementById('ioapp'),
-    ai: aiapp,
+    write: document.getElementById('writeapp'),
+    more: document.getElementById('moreapp'),
   };
+  function normalizeTab(tab) {
+    if (tab === 'compose' || tab === 'git' || tab === 'write') return 'write';
+    if (tab === 'profile' || tab === 'io' || tab === 'ai' || tab === 'more') return 'more';
+    return 'memory';
+  }
   function setTab(tab) {
-    curTab = Object.prototype.hasOwnProperty.call(PAGE, tab) ? tab : 'memory';
-    var btns = tabs.querySelectorAll('[data-tab]');
+    curTab = normalizeTab(tab);
+    var btns = tabs ? tabs.querySelectorAll('[data-tab]') : [];
     for (var i = 0; i < btns.length; i++) btns[i].classList.toggle('on', btns[i].dataset.tab === curTab);
     Object.keys(PAGE).forEach(function (k) {
       if (PAGE[k]) PAGE[k].classList.toggle('off', k !== curTab);
     });
-    window.scrollTo(0, 0);
   }
   tabs.addEventListener('click', function (ev) {
     var btn = ev.target.closest('[data-tab]');
@@ -60,27 +59,14 @@
   var onTab = tabs.querySelector('.tab.on');
   if (onTab) setTab(onTab.dataset.tab);
 
-  /* ---------- 滚动状态（整页滚动：侧边栏窄视图下固定区块也能全部看到） ---------- */
-  function scrollTop() {
-    return window.scrollY || document.documentElement.scrollTop || 0;
-  }
-  function viewportH() {
-    return window.innerHeight || document.documentElement.clientHeight || 400;
-  }
-  /** 列表顶端在文档中的 Y。上面还有标题和筛选，不能把 window.scrollY 当成列表内偏移。 */
-  function listDocTop() {
-    var rect = list.getBoundingClientRect();
-    return (rect.top || 0) + scrollTop();
-  }
-
-  /* ---------- 虚拟列表状态 ---------- */
-  // 首屏引导：条数和第一页行在 HTML 里就写好。没引导之前不要用 total=0 去重画，否则滚动会把直出列表清成空状态。
+  /* ---------- 分页列表状态 ---------- */
+  // 首屏引导：条数和当前页在 HTML 里就写好。没引导之前不要用 total=0 去重画。
   var boot = (window.__AIMEM_BOOT && typeof window.__AIMEM_BOOT === 'object') ? window.__AIMEM_BOOT : {};
   var rows = Array.isArray(boot.rows) ? boot.rows.slice() : [];
   var total = typeof boot.total === 'number' ? boot.total : 0;
   var live = Array.isArray(boot.rows);
-  var loading = false;    // loadMore 在途标记
-  var rafPending = false; // 滚动渲染合并标记
+  var page = typeof boot.page === 'number' ? boot.page : 1;
+  var pageSize = typeof boot.pageSize === 'number' && boot.pageSize > 0 ? boot.pageSize : 10;
   var sel = {};           // 勾选集合（id -> true），全选时不用它
   var selAll = false;     // 全选标记：删除按宿主当前筛选重算，不逐条传 id
   var selCount = 0;
@@ -89,11 +75,6 @@
   var epoch = 0;          // 与宿主 viewEpoch 对齐，过期分页回包丢弃
   var filterKey = '';     // 筛选指纹：只有筛选变了才回顶、清空勾选
   var emptyKind = typeof boot.emptyKind === 'string' ? boot.emptyKind : 'filter';
-
-  function currentRowH() {
-    var v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row-h'));
-    return isFinite(v) && v > 40 ? v : 76;
-  }
 
   function esc(s) {
     return String(s == null ? '' : s)
@@ -113,91 +94,119 @@
     return selAll ? !except[id] : !!sel[id];
   }
 
-  function rowHtml(r, index) {
+  function rowHtml(r) {
     var on = rowOn(r.id);
     var checked = on ? ' checked' : '';
     var pills = '';
     for (var i = 0; i < r.g.length; i++) pills += '<span class="tag">' + esc(r.g[i]) + '</span>';
     var flags = (r.ar ? '<span class="pill">已归档</span>' : '') + (r.ex ? '<span class="pill warn">已过期</span>' : '');
-    return '<div class="row' + (r.pin ? ' pinned' : '') + (r.ar ? ' archived' : '') + (on ? ' picked' : '') + '" data-row="' + esc(r.id) + '" style="top:' + index * currentRowH() + 'px">' +
+    return '<div class="row' + (r.pin ? ' pinned' : '') + (r.ar ? ' archived' : '') + (on ? ' picked' : '') + '" data-row="' + esc(r.id) + '">' +
       '<input type="checkbox" class="row-sel" data-sel="' + esc(r.id) + '" title="选择"' + checked + '>' +
-      '<div class="row-main" data-act="detail" data-id="' + esc(r.id) + '" title="查看详情">' +
-        '<div class="row-top"><span class="row-title">' + (r.pin ? '⭐ ' : '') + esc(r.t) + '</span>' +
-        '<span class="pips" title="重要性 P' + r.p + '">' + pips(r.p) + '</span></div>' +
-        '<div class="row-snippet">' + esc(r.c) + '</div>' +
-        '<div class="row-meta">' + pills + flags +
+      '<button type="button" class="row-main" data-act="detail" data-id="' + esc(r.id) + '" title="查看详情">' +
+        '<span class="row-top"><span class="row-title">' + (r.pin ? '⭐ ' : '') + esc(r.t) + '</span>' +
+        '<span class="pips" title="重要性 P' + r.p + '">' + pips(r.p) + '</span></span>' +
+        '<span class="row-snippet">' + esc(r.c) + '</span>' +
+        '<span class="row-meta">' + pills + flags +
           '<span class="meta-item">' + esc(r.s) + '</span>' +
           '<span class="meta-item">' + r.u + ' 次命中</span>' +
-          '<span class="meta-item">' + esc(r.d) + '</span></div>' +
-      '</div>' +
+          '<span class="meta-item">' + esc(r.d) + '</span></span>' +
+      '</button>' +
       '<div class="row-tools">' +
-        '<button class="icon' + (r.pin ? ' active' : '') + '" data-act="pin" data-id="' + esc(r.id) + '" title="' + (r.pin ? '取消置顶' : '置顶') + '"><svg class="ic" viewBox="0 0 16 16"><path d="M4.8 2.6h6.4v10.8L8 10.7l-3.2 2.7z"/></svg></button>' +
-        '<button class="icon" data-act="edit" data-id="' + esc(r.id) + '" title="编辑"><svg class="ic" viewBox="0 0 16 16"><path d="M11.4 2.3l2.3 2.3L5.5 12.8 2.3 13.7l.9-3.2z"/></svg></button>' +
-        '<button class="icon" data-act="archive" data-id="' + esc(r.id) + '" title="' + (r.ar ? '恢复' : '归档') + '"><svg class="ic" viewBox="0 0 16 16"><path d="M2.4 5.6h11.2v7.8H2.4zM2 2.8h12v2.6H2zM6.4 8.6h3.2"/></svg></button>' +
-        '<button class="icon danger" data-act="delete" data-id="' + esc(r.id) + '" title="删除"><svg class="ic" viewBox="0 0 16 16"><path d="M2.8 4.4h10.4M6.2 4.4V2.7h3.6v1.7M4.5 4.4l.7 9h5.6l.7-9"/></svg></button>' +
+        '<button type="button" class="icon' + (r.pin ? ' active' : '') + '" data-act="pin" data-id="' + esc(r.id) + '" title="' + (r.pin ? '取消置顶' : '置顶') + '"><svg class="ic" viewBox="0 0 16 16"><path d="M4.8 2.6h6.4v10.8L8 10.7l-3.2 2.7z"/></svg></button>' +
+        '<button type="button" class="icon" data-act="rowMenu" data-id="' + esc(r.id) + '" title="更多操作">···</button>' +
       '</div></div>';
   }
 
   function emptyHtml() {
     if (emptyKind === 'none') {
-      return '<div class="empty"><div class="empty-icon">🐟</div><div class="empty-title">还没有记忆</div>' +
-        '<p>新建一条，或把教训、决策、偏好存进来。</p></div>';
+      return '<div class="empty"><div class="empty-icon" aria-hidden="true"></div><div class="empty-title">还没有记忆</div>' +
+        '<p>把教训、决策和约定存进来，开工时写进 AGENTS.md。</p>' +
+        '<button type="button" class="btn primary" data-act="add">新建记忆</button></div>';
     }
     if (emptyKind === 'view') {
-      return '<div class="empty"><div class="empty-icon">🗂️</div><div class="empty-title">该视图下暂无记忆</div>' +
+      return '<div class="empty"><div class="empty-icon" aria-hidden="true"></div><div class="empty-title">该视图下暂无记忆</div>' +
         '<p>试试打开「显示已归档」，或新建一条记忆。</p></div>';
     }
-    return '<div class="empty"><div class="empty-icon">🔍</div><div class="empty-title">没有匹配的记忆</div>' +
+    return '<div class="empty"><div class="empty-icon" aria-hidden="true"></div><div class="empty-title">没有匹配的记忆</div>' +
       '<p>换个关键词，或清空标签 / 空间筛选再试。</p></div>';
   }
 
-  function windowRange() {
-    var rowH = currentRowH();
-    list.style.height = total ? total * rowH + 'px' : 'auto';
-    return AiMemoryList.listWindow({
-      scrollTop: scrollTop(),
-      viewportH: viewportH(),
-      listDocTop: listDocTop(),
-      rowH: rowH,
-      total: total,
-    });
+  function pageInfo() {
+    if (typeof AiMemoryList !== 'undefined' && AiMemoryList.pageSlice) {
+      return AiMemoryList.pageSlice(total, page, pageSize);
+    }
+    var size = pageSize > 0 ? pageSize : 10;
+    var count = total > 0 ? Math.ceil(total / size) : 1;
+    var current = page < 1 ? 1 : page;
+    if (current > count) current = count;
+    return { page: current, pageSize: size, pageCount: count };
+  }
+
+  function updatePager() {
+    var info = pageInfo();
+    page = info.page;
+    var cur = document.getElementById('pagecur');
+    var max = document.getElementById('pagemax');
+    var prev = document.getElementById('pageprev');
+    var next = document.getElementById('pagenext');
+    var pager = document.getElementById('pager');
+    if (cur) cur.textContent = String(info.page);
+    if (max) max.textContent = String(info.pageCount);
+    if (prev) prev.disabled = info.page <= 1;
+    if (next) next.disabled = total === 0 || info.page >= info.pageCount;
+    if (pager) pager.classList.toggle('off', total === 0);
+  }
+
+  function closeRowMenu() {
+    var pop = document.getElementById('rowmenu');
+    if (!pop) return;
+    pop.classList.add('off');
+    pop.dataset.for = '';
+  }
+
+  function openRowMenu(anchor) {
+    var pop = document.getElementById('rowmenu');
+    if (!pop || !anchor) return;
+    var id = anchor.dataset.id || '';
+    if (!pop.classList.contains('off') && pop.dataset.for === id) {
+      closeRowMenu();
+      return;
+    }
+    var found = null;
+    for (var i = 0; i < rows.length; i++) if (rows[i].id === id) found = rows[i];
+    var buttons = pop.querySelectorAll('[data-act]');
+    for (var j = 0; j < buttons.length; j++) {
+      buttons[j].dataset.id = id;
+      if (buttons[j].dataset.act === 'archive') buttons[j].textContent = found && found.ar ? '恢复' : '归档';
+    }
+    pop.dataset.for = id;
+    pop.classList.remove('off');
+    var rect = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { top: 0, bottom: 0, right: 0 };
+    var width = pop.offsetWidth || 120;
+    var left = rect.right - width;
+    if (left < 8) left = 8;
+    var top = rect.bottom + 4;
+    var viewH = window.innerHeight || 600;
+    if (top + 88 > viewH) top = Math.max(8, rect.top - 88);
+    pop.style.top = top + 'px';
+    pop.style.left = left + 'px';
   }
 
   function render() {
     if (!live || !list) return;
-    if (!total) {
-      list.style.height = 'auto';
+    closeRowMenu();
+    list.style.height = 'auto';
+    if (!total || !rows.length) {
       if (listbox) listbox.classList.add('is-empty');
       list.innerHTML = emptyHtml();
+      updatePager();
       return;
     }
     if (listbox) listbox.classList.remove('is-empty');
-    var win = windowRange();
     var html = '';
-    for (var i = win.start; i < win.end; i++) {
-      var r = rows[i];
-      if (r) html += rowHtml(r, i);
-    }
+    for (var i = 0; i < rows.length; i++) html += rowHtml(rows[i]);
     list.innerHTML = html;
-  }
-
-  function scheduleRender() {
-    if (rafPending) return;
-    rafPending = true;
-    requestAnimationFrame(function () {
-      rafPending = false;
-      render();
-      maybeLoadMore();
-    });
-  }
-
-  function maybeLoadMore() {
-    if (loading || rows.length >= total) return;
-    var win = windowRange();
-    if (!AiMemoryList.shouldLoadMore({ visibleEnd: win.end, loaded: rows.length, total: total })) return;
-    loading = true;
-    loadmore.classList.remove('off');
-    vscode.postMessage({ type: 'loadMore', offset: rows.length, epoch: epoch });
+    updatePager();
   }
 
   function filterKeyOf(s) {
@@ -227,6 +236,8 @@
     }
     if (selNoneBtn) selNoneBtn.disabled = n === 0;
     if (batchDelBtn) batchDelBtn.disabled = n === 0;
+    var bar = document.getElementById('batchbar');
+    if (bar) bar.classList.toggle('off', n === 0);
   }
 
   function setSel(id, on) {
@@ -274,22 +285,36 @@
   /* ---------- 筛选状态 ---------- */
   function snapshot() {
     return {
-      query: q.value,
-      tag: chips.dataset.tag || '',
-      space: space.value || '',
-      sort: sort.value,
-      archived: archived.checked
+      query: q ? q.value : '',
+      tag: chips && chips.dataset ? (chips.dataset.tag || '') : '',
+      space: space ? (space.value || '') : '',
+      sort: sort && sort.value ? sort.value : 'relevance',
+      archived: !!(archived && archived.checked)
     };
   }
   function ask() {
-    vscode.postMessage({ type: 'query', state: snapshot() });
+    vscode.postMessage({ type: 'query', state: snapshot(), sentAt: Date.now() });
   }
   function askSoon() {
     clearTimeout(timer);
     timer = setTimeout(ask, 180);
   }
 
-  if (q) q.addEventListener('input', askSoon);
+  if (q) {
+    q.addEventListener('input', askSoon);
+    q.addEventListener('keyup', askSoon);
+    q.addEventListener('search', ask);
+    q.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        ask();
+      }
+    });
+    var searchBox = q.closest ? q.closest('.search') : null;
+    if (searchBox && searchBox.addEventListener) {
+      searchBox.addEventListener('click', function () { q.focus(); });
+    }
+  }
   if (sort) sort.addEventListener('change', ask);
   if (space) space.addEventListener('change', ask);
   if (archived) archived.addEventListener('change', ask);
@@ -301,8 +326,10 @@
     ask();
   });
 
-  window.addEventListener('scroll', scheduleRender, { passive: true });
-  window.addEventListener('resize', scheduleRender);
+  function closeMenu() {
+    var pop = document.getElementById('menupop');
+    if (pop) pop.classList.add('off');
+  }
 
   function showToast(text, kind) {
     toastEl.textContent = text;
@@ -310,7 +337,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { toastEl.className = 'toast'; }, 2200);
   }
-  function openDrawer() { overlay.classList.add('show'); }
+  function openDrawer() { closeRowMenu(); overlay.classList.add('show'); }
   function closeDrawer() {
     overlay.classList.remove('show');
     drawer.innerHTML = '';
@@ -365,6 +392,16 @@
   });
 
   function actNode(ev) {
+    var path = ev && typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    for (var i = 0; i < path.length; i++) {
+      var n = path[i];
+      if (n && n.nodeType === 3) n = n.parentElement || n.parentNode;
+      if (n && n.dataset && n.dataset.act) return n;
+      if (n && n.closest) {
+        var hit = n.closest('[data-act]');
+        if (hit) return hit;
+      }
+    }
     var node = ev && ev.target;
     if (!node) return null;
     if (node.nodeType === 3) node = node.parentElement || node.parentNode || node.parent;
@@ -375,11 +412,38 @@
   document.addEventListener('click', function (ev) {
     var el = actNode(ev);
     if (!el) {
+      closeMenu();
+      closeRowMenu();
       if (ev.target === overlay) closeDrawer();
       return;
     }
     var act = el.dataset.act;
+    if (act === 'rowMenu') {
+      closeMenu();
+      openRowMenu(el);
+      return;
+    }
+    if (act === 'menuToggle') {
+      var pop = document.getElementById('menupop');
+      if (pop) pop.classList.toggle('off');
+      return;
+    }
+    if (act === 'filterToggle') {
+      var filters = document.getElementById('filters');
+      if (filters) filters.classList.toggle('off');
+      return;
+    }
+    if (act !== 'menuToggle') closeMenu();
+    if (act !== 'rowMenu') closeRowMenu();
     var id = el.dataset.id || '';
+    if (act === 'pagePrev' || act === 'pageNext') {
+      var info = pageInfo();
+      var nextPage = act === 'pagePrev' ? info.page - 1 : info.page + 1;
+      if (nextPage >= 1 && nextPage <= info.pageCount && nextPage !== info.page) {
+        vscode.postMessage({ type: 'page', page: nextPage });
+      }
+      return;
+    }
     if (act === 'confirmYes' || act === 'confirmNo') { answerConfirm(act === 'confirmYes'); return; }
     if (act === 'create') { submitCompose(); return; }
     if (act === 'gitReload') { vscode.postMessage({ type: 'gitLoad' }); return; }
@@ -387,7 +451,6 @@
     if (act === 'exportCopy' || act === 'exportWrite') { vscode.postMessage({ type: act }); return; }
     if (act === 'importJson') { submitImport(); return; }
     if (act === 'importText') { submitText(); return; }
-    if (act === 'youmengyuGo') { submitYoumengyu(); return; }
     if (act === 'save') { saveForm(); return; }
     if (act === 'close') { closeDrawer(); return; }
     if (act === 'rollback') {
@@ -418,6 +481,7 @@
       return;
     }
     if (act === 'pin' || act === 'edit' || act === 'archive' || act === 'delete' || act === 'detail' || act === 'copy') {
+      if (!id) return;
       vscode.postMessage({ type: act, id: id });
       return;
     }
@@ -425,7 +489,7 @@
   });
 
   document.addEventListener('keydown', function (ev) {
-    if (ev.key === 'Escape') closeDrawer();
+    if (ev.key === 'Escape') { closeRowMenu(); closeDrawer(); }
     if (curTab === 'memory' && ev.key === '/' && document.activeElement !== q) {
       ev.preventDefault();
       q.focus();
@@ -732,32 +796,35 @@
       space: spaceEl ? spaceEl.value : '',
     });
   }
-  function submitYoumengyu() {
-    var root = document.getElementById('ioroot');
-    vscode.postMessage({ type: 'youmengyuGo', root: root ? root.value : '' });
-  }
-
+  var lastSent = 0;
   window.addEventListener('message', function (ev) {
     var msg = ev.data || {};
     if (msg.type === 'results') {
-      stats.innerHTML = msg.statsHtml;
-      chips.innerHTML = msg.chipsHtml;
+      if (msg.sentAt && msg.sentAt < lastSent) return;
+      if (msg.sentAt) lastSent = msg.sentAt;
       var st = msg.state || {};
-      chips.dataset.tag = st.tag || '';
-      if (profile) profile.innerHTML = msg.profileHtml;
-      space.innerHTML = msg.spacesHtml;
-      space.value = st.space || '';
+      if (stats && msg.statsHtml != null) stats.innerHTML = msg.statsHtml;
+      if (chips) {
+        if (msg.chipsHtml != null) chips.innerHTML = msg.chipsHtml;
+        chips.dataset.tag = st.tag || '';
+      }
+      if (profile && msg.profileHtml != null) profile.innerHTML = msg.profileHtml;
+      if (space) {
+        if (msg.spacesHtml != null) space.innerHTML = msg.spacesHtml;
+        space.value = st.space || '';
+      }
       rows = msg.rows || [];
       total = msg.total || 0;
+      if (typeof msg.page === 'number') page = msg.page;
+      if (typeof msg.pageSize === 'number' && msg.pageSize > 0) pageSize = msg.pageSize;
       if (msg.emptyKind) emptyKind = msg.emptyKind;
       if (typeof msg.epoch === 'number') epoch = msg.epoch;
       else epoch += 1;
-      loading = false;
       var nextKey = filterKeyOf(st);
       var filterChanged = nextKey !== filterKey;
       filterKey = nextKey;
       if (filterChanged) {
-        window.scrollTo(0, 0);
+        if (listbox) listbox.scrollTop = 0;
         sel = {};
         selCount = 0;
         selAll = false;
@@ -765,26 +832,8 @@
         exceptCount = 0;
       }
       live = true;
-      if (loadmore) loadmore.classList.toggle('off', rows.length >= total);
       updateSelInfo();
       render();
-      maybeLoadMore();
-      return;
-    }
-    if (msg.type === 'rows') {
-      var applied = AiMemoryList.applyPage(rows, msg, epoch);
-      if (!applied.applied) {
-        if (applied.reason !== 'epoch') loading = false;
-        return;
-      }
-      rows = applied.rows;
-      if (typeof msg.total === 'number') total = msg.total;
-      loading = false;
-      live = true;
-      if (loadmore) loadmore.classList.toggle('off', rows.length >= total);
-      updateSelInfo();
-      render();
-      maybeLoadMore();
       return;
     }
     if (msg.type === 'deleted') {
@@ -806,23 +855,18 @@
     if (msg.type === 'toast') { showToast(msg.text, msg.kind); return; }
     if (msg.type === 'focusSearch') { setTab('memory'); if (q) q.focus(); return; }
     if (msg.type === 'compose') {
-      setTab('compose');
+      setTab('write');
       var ccontent = document.getElementById('ccontent');
       var csource = document.getElementById('csource');
       if (ccontent && msg.content) ccontent.value = msg.content;
       if (csource) csource.value = msg.source || '';
       return;
     }
-    if (msg.type === 'gitList') { setTab('git'); renderGit(msg); return; }
+    if (msg.type === 'gitList') { setTab('write'); renderGit(msg); return; }
     if (msg.type === 'ioText') {
-      setTab('io');
+      setTab('more');
       var iojson = document.getElementById('iojson');
       if (iojson) iojson.value = msg.text || '';
-      return;
-    }
-    if (msg.type === 'ioState') {
-      var ioroot = document.getElementById('ioroot');
-      if (ioroot && !ioroot.value) ioroot.value = msg.root || '';
       return;
     }
     if (msg.type === 'confirm') { showConfirm(msg); return; }
@@ -851,4 +895,5 @@
 
   if (live) updateSelInfo();
   ask();
+  if (curTab === 'more') vscode.postMessage({ type: 'tab', tab: 'more' });
 })();

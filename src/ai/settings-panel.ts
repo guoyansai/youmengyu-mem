@@ -39,7 +39,8 @@ export const AI_SETTINGS_MSGS: readonly string[] = [
 ];
 
 export class AiSettingsController {
-  private view?: vscode.Webview;
+  /** 侧栏和编辑区各有一块页面，设置状态要同时推到每一块，不能只留给后打开的那块 */
+  private views = new Set<vscode.Webview>();
 
   constructor(
     private deps: SettingsDeps,
@@ -47,14 +48,30 @@ export class AiSettingsController {
   ) {
     context.subscriptions.push(
       deps.engine.onChange(() => {
-        if (this.view) void this.pushTo(this.view);
+        void this.push();
       })
     );
   }
 
-  /** 记忆面板的 webview 创建/销毁时同步给控制器 */
+  /** 记忆面板的 webview 创建时登记。销毁走 unwatch，避免把另一块页面也清掉 */
   setView(view?: vscode.Webview): void {
-    this.view = view;
+    if (view) this.views.add(view);
+  }
+
+  unwatch(view: vscode.Webview): void {
+    this.views.delete(view);
+  }
+
+  private notify(text: string, kind: string | undefined, origin?: vscode.Webview): void {
+    const msg = { type: 'toast', text, kind };
+    const seen = new Set<vscode.Webview>();
+    const send = (view?: vscode.Webview) => {
+      if (!view || seen.has(view)) return;
+      seen.add(view);
+      void view.postMessage(msg);
+    };
+    send(origin);
+    for (const view of this.views) send(view);
   }
 
   private async pushTo(webview: vscode.Webview): Promise<void> {
@@ -79,14 +96,21 @@ export class AiSettingsController {
 
   /** 推送当前设置状态（切到 AI 标签页 / 引擎配置变化时调用） */
   async push(): Promise<void> {
-    if (this.view) await this.pushTo(this.view);
+    for (const view of this.views) {
+      try {
+        await this.pushTo(view);
+      } catch {
+        this.views.delete(view);
+      }
+    }
   }
 
   /** 处理设置页上行消息（MemoryPanel 转发） */
   async handle(msg: { type: string; [k: string]: unknown }, webview: vscode.Webview): Promise<void> {
+    this.setView(webview);
     const engine = this.deps.engine;
     const organizer = this.deps.organizer;
-    const toast = (text: string, kind?: string) => void webview.postMessage({ type: 'toast', text, kind });
+    const toast = (text: string, kind?: string) => this.notify(text, kind, webview);
     switch (msg.type) {
       case 'savePrefs': {
         engine.savePrefs((msg.prefs ?? {}) as Record<string, never>);
@@ -98,7 +122,7 @@ export class AiSettingsController {
         const prefs = engine.selectProvider(String(msg.id));
         // 切通路后同步整组偏好到 organizer
         organizer.restart();
-        void webview.postMessage({ type: 'toast', text: `当前通路：${LANE_LABEL[prefs.lane]}`, kind: 'ok' });
+        toast(`当前通路：${LANE_LABEL[prefs.lane]}`, 'ok');
         return;
       }
       case 'saveProvider': {
@@ -131,7 +155,11 @@ export class AiSettingsController {
       case 'testProvider': {
         toast('正在测试连接…');
         const r = await engine.testProvider(String(msg.id));
-        void webview.postMessage({ type: 'testResult', id: String(msg.id), ...r });
+        const result = { type: 'testResult', id: String(msg.id), ...r };
+        void webview.postMessage(result);
+        for (const view of this.views) {
+          if (view !== webview) void view.postMessage(result);
+        }
         return;
       }
       case 'runRecord': {

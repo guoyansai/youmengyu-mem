@@ -1,4 +1,3 @@
-import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { AiEngine } from './ai/engine';
@@ -6,12 +5,12 @@ import { MemoryOrganizer } from './ai/organize';
 import { AiSettingsController } from './ai/settings-panel';
 import { startAgentMemory } from './agent-loop';
 import { startChangelogSync } from './changelog-sync';
+import { takeDevPanelOpen } from './dev-open';
 import { startTwinRuntime } from './twin-loop';
 import { ensureGitSync } from './git-sync';
 import { generateInject } from './inject';
 import { MemoryPanel } from './panel';
 import { MemoryStore } from './store';
-import { DEFAULT_YOUMENGYU_ROOT, collectYoumengyuEntries, YOUMENGYU_SPACE } from './youmengyu';
 
 export function activate(context: vscode.ExtensionContext): void {
   const out = vscode.window.createOutputChannel('游梦鱼·长记忆');
@@ -64,12 +63,12 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
     context.subscriptions.push(vscode.commands.registerCommand(cmd, fn));
 
   reg('aimemory.add', (presetContent?: string, presetSource?: string) =>
-    panel.openTab('compose', { content: presetContent, source: presetSource }));
+    panel.openTab('write', { content: presetContent, source: presetSource }));
   reg('aimemory.search', () => panel.focusSearch());
   reg('aimemory.openPanel', () => panel.show(store));
   reg('aimemory.inject.generate', () => panel.injectNow());
   reg('aimemory.inject.copyAll', () => panel.copyAll());
-  reg('aimemory.git.lessons', () => panel.openTab('git'));
+  reg('aimemory.git.lessons', () => panel.openTab('write'));
   reg('aimemory.refresh', () => {
     store.bindWorkspace();
     panel.notifyStoreChanged();
@@ -112,49 +111,10 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
     const entry = await resolveEntry(store, nodeOrId);
     panel.show(store, entry?.id);
   });
-  reg('aimemory.profile', () => panel.openTab('profile'));
-  reg('aimemory.export', () => panel.openTab('io'));
-  // 游梦鱼数字人记忆导入：手动命令 + 激活时按配置自动导入
-  const youmengyuRoot = () =>
-    vscode.workspace.getConfiguration('aimemory').get<string>('youmengyuRoot', DEFAULT_YOUMENGYU_ROOT);
-  const importYoumengyuInto = (root: string): { added: number; merged: number } => {
-    const { entries } = collectYoumengyuEntries(root);
-    let added = 0;
-    let merged = 0;
-    for (const e of entries) {
-      const r = store.add({
-        title: e.title,
-        content: e.content,
-        tags: e.tags,
-        importance: e.importance,
-        source: e.source,
-        pinned: e.pinned,
-        space: YOUMENGYU_SPACE,
-        metadata: e.metadata,
-      });
-      if (r.merged) merged += 1;
-      else added += 1;
-    }
-    return { added, merged };
-  };
-  reg('aimemory.import.youmengyu', () => panel.openTab('io'));
-  reg('aimemory.import.files', () => panel.openTab('io'));
-  reg('aimemory.import', () => panel.openTab('io'));
-
-  // 自动导入放到下一拍，避免激活时扫数字人仓库把侧边栏视图堵住。
-  const autoImport = () => {
-    if (!store.ready || !vscode.workspace.getConfiguration('aimemory').get<boolean>('youmengyuAutoImport', true)) return;
-    const root = youmengyuRoot();
-    const isDigitalHumanRepo =
-      store.workspaceRoot && path.resolve(store.workspaceRoot) === path.resolve(root);
-    if (isDigitalHumanRepo || !fs.existsSync(path.join(root, '.youmengyu', 'memory'))) return;
-    try {
-      const { added } = importYoumengyuInto(root);
-      if (added > 0) out.appendLine(`[youmengyu] 已自动导入数字人记忆 ${added} 条（空间「${YOUMENGYU_SPACE}」）`);
-    } catch (err) {
-      out.appendLine(`[youmengyu] 自动导入失败: ${String(err)}`);
-    }
-  };
+  reg('aimemory.profile', () => panel.openTab('more'));
+  reg('aimemory.export', () => panel.openTab('more'));
+  reg('aimemory.import.files', () => panel.openTab('more'));
+  reg('aimemory.import', () => panel.openTab('more'));
 
   // AI 服务引擎：离线/在线/免费三通路，密钥进 SecretStorage
   const aiEngine = new AiEngine(context, (line) => out.appendLine(line));
@@ -170,14 +130,6 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
       const err = rec.error || cons.error;
       return `AI 记录与整理完成${parts.length ? ` — ${parts.join('；')}` : ''}${err ? `（错误: ${err}）` : ''}`;
     },
-    youmengyu: async (root: string) => {
-      if (!fs.existsSync(path.join(root, '.youmengyu', 'memory'))) {
-        throw new Error('目录里没有 .youmengyu/memory');
-      }
-      await vscode.workspace.getConfiguration('aimemory').update('youmengyuRoot', root, vscode.ConfigurationTarget.Global);
-      const { added, merged } = importYoumengyuInto(root);
-      return `数字人记忆导入完成，新增 ${added} 条${merged ? `，合并 ${merged} 条` : ''}（空间「${YOUMENGYU_SPACE}」）`;
-    },
   });
   organizer.start();
   context.subscriptions.push(aiEngine.onChange(() => organizer.restart()), { dispose: () => organizer.stop() });
@@ -188,7 +140,6 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
       panel.note('请先打开一个工作区', 'warn');
       return;
     }
-    panel.openTab('memory');
     panel.note('正在整理…');
     const rec = await organizer.flush('record');
     const cons = await organizer.consolidate();
@@ -229,11 +180,12 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
     const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(root, `${store.storageFileRel}/*.json`)
     );
-    const onDisk = () => {
+    const onDisk = (uri: vscode.Uri) => {
       if (reloadTimer) clearTimeout(reloadTimer);
+      const file = uri.fsPath;
       reloadTimer = setTimeout(() => {
         reloadTimer = undefined;
-        if (!store.reloadFromDisk()) return;
+        if (!store.reloadOne(file)) return;
         if (store.healed) out.appendLine(`[git-sync] 已按字段合并修复 ${store.healed} 个带冲突标记的记忆文件`);
         panel.refresh();
         if (vscode.workspace.getConfiguration('aimemory').get<boolean>('autoInject', true)) {
@@ -268,7 +220,6 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
     reg('aimemory.twin.beat', () => twin.beatNow());
     reg('aimemory.commit.draft', () => twin.draftCommit());
     const later = setTimeout(() => {
-      autoImport();
       if (vscode.workspace.getConfiguration('aimemory').get<boolean>('autoInject', true)) {
         void generateInject(store, { silent: true });
       }
@@ -288,7 +239,7 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
     const sel = editor?.selection;
     const text = sel && !sel.isEmpty ? editor!.document.getText(sel) : undefined;
     const source = editor ? `${path.basename(editor.document.uri.fsPath)}:${sel?.start.line! + 1}` : undefined;
-    panel.openTab('compose', { content: text, source });
+    panel.openTab('write', { content: text, source });
   });
 
   // 按 git 用户把 AI 工作和个人更新按小时写进 CHANGELOG.md / CHANGELOG+用户名.md
@@ -298,6 +249,17 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
   }
 
   updateStatus();
+
+  // npm run dev 留下的标记只在开发宿主里生效，激活后打开记忆面板供点击测试。
+  const openForDev = takeDevPanelOpen(
+    context.extensionPath,
+    context.extensionMode === vscode.ExtensionMode.Development,
+    process.env.AIMEMORY_DEV
+  );
+  if (openForDev) {
+    const timer = setTimeout(() => panel.show(store), 500);
+    context.subscriptions.push({ dispose: () => clearTimeout(timer) });
+  }
 }
 
 async function resolveEntry(store: MemoryStore, nodeOrId: any) {

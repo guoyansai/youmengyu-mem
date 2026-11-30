@@ -21,20 +21,19 @@ AI 编程助手（Copilot / Cursor / Cline / Claude Code / 各类 Agent）每次
 - **记忆面板**：卡片网格 + 筛选排序 + 仓库画像条 + 详情抽屉（事实 / 关系 / 版本 / 元数据）+ 行内编辑，深色浅色主题自适应
 - **侧栏浏览**：按标签分组；QuickPick 快速搜索（`Ctrl+Alt+M`）
 - **Git 提炼**：多选最近提交，一键提炼为记忆草稿（可统一指定空间）
-- **注入生成**：标记对安全写入 `AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.github/copilot-instructions.md`，不动文件其余内容
+- **注入生成**：标记对安全写入 `AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.github/copilot-instructions.md`，不动文件其余内容。每条只注入短句，避免长文占满编程 token
 - **批量导入**：JSON 一键合并（同内容自动去重）；也可多选 `md` / `txt` 文档批量入库并自动事实化
-- **数字人记忆打通**：一键（或激活时自动）把游梦鱼数字人 `.youmengyu/memory/**` 里的身份、教训、流程、架构记忆导入到「数字人」空间，同内容幂等合并不重复
-- **按条目存储**：`<仓库>/.youmengyu/memory/long-memory/<id>.json`，原子写入（tmp+rename）；命中计数等易变数据放 `.local/hits.json` 并由嵌套 `.gitignore` 排除，不进 Git 也就不会产生同步冲突
+- **按条目存储**：`<仓库>/.youmengyu/memory/long-memory/<id>.json`，原子写入（tmp+rename）。内容与磁盘一致时不写盘，仓库里的其它文件变动不会把记忆目录刷成一批待提交。命中计数放 `.local/hits.json` 并由嵌套 `.gitignore` 排除
 - **平滑升级**：0.1-0.3 的旧单体 `memories.json`（`.aimemory/` 或 `.youmengyu/` 根）首次启动自动拆成按条目存储，迁移成功后删除旧文件，不留重复数据
 
 ## 使用
 
-安装并打开工作区后即自动开始，不必再启动数字人进程，也不必再点命令：
+安装并打开工作区后即自动开始，不必再点命令：
 
 - **记住当前 Agent 的全部对话**：读取本机 Cursor 里该仓库的 Agent 记录，每段对话收成一条可检索记忆（空间「agent」，不挤进注入块）
 - **学习并强化长记忆**：从对话里抽出「必须 / 禁止 / 约定 / 教训」等句子写入长记忆；同一约定再次出现时重要性 +1，直到 P5 进入仓库画像
-- **本机接管数字人日常能力**：在当前仓库写守则、当前焦点和代码风格（空间「本机」），并写开工简报与叙事。身份和目标文件已存在则不覆盖。正文完全相同的重复记忆会归档一份、保留更重要的那份
-- **自动辅助编程**：把长记忆写进 `AGENTS.md`（标记对之外的项目规则保持不动）。Agent 开工先读到这些约定，能确定的直接执行
+- **插件维护仓库记忆**：在当前仓库写守则、当前焦点和代码风格（空间「本机」），并写开工简报与叙事。身份和目标文件已存在则不覆盖。正文完全相同的重复记忆会归档一份、保留更重要的那份。每一轮只改真正变化的文件
+- **自动辅助编程**：把短记忆写进 `AGENTS.md`（标记对之外的项目规则保持不动）。Agent 开工先读到这些约定，能确定的直接执行，少重复交代、少占 token
 - **起草提交说明**：命令「游梦鱼·长记忆: 起草提交说明」按未提交路径写入 Changes 框，不执行提交
 
 1. 打开任意工作区，`Ctrl+Alt+Shift+M` 或侧栏 ➕ 添加记忆（编辑器选中文本可直接入库，流程里可选标签、重要性、空间）
@@ -45,7 +44,6 @@ AI 编程助手（Copilot / Cursor / Cline / Claude Code / 各类 Agent）每次
 6. 「游梦鱼·长记忆: 从最近 Git 提交提炼记忆」把 commit message 变成长期教训
 7. 「游梦鱼·长记忆: 查看仓库画像」快速确认哪些约定会被 AI 优先读到
 8. 「游梦鱼·长记忆: 从文件批量导入记忆」把仓库里的设计文档、复盘笔记批量变成记忆
-9. 「游梦鱼·长记忆: 导入游梦鱼数字人记忆」把数字人的身份、教训、流程一次性搬进当前仓库（`aimemory.youmengyuAutoImport` 开启时激活后自动做）
 
 ## 注入块示例
 
@@ -78,12 +76,11 @@ AI 编程助手（Copilot / Cursor / Cline / Claude Code / 各类 Agent）每次
 |------|------|------|
 | `aimemory.storageDir` | `.youmengyu/memory/long-memory` | 记忆存储目录（相对仓库根，每条一个 JSON） |
 | `aimemory.injectTargets` | `["AGENTS.md"]` | 注入目标文件（可多选） |
-| `aimemory.maxInjectEntries` | `60` | 注入块最多条数（画像优先，其余按重要性补齐） |
+| `aimemory.maxInjectEntries` | `60` | 注入块最多条数（画像优先；每条正文截到约 160 字，降低 token） |
 | `aimemory.autoInject` | `true` | 安装后自动把长记忆写入注入文件，供当前 Agent 开工读取；内容未变不写盘 |
 | `aimemory.autoAgentMemory` | `true` | 自动记住当前工作区 Agent 对话，并提炼、强化长记忆。关闭则停止监听 |
-| `aimemory.localTwin` | `true` | 在当前仓库内接管守则、焦点、风格、开工简报、叙事和重复归档。关闭则停止自动一拍 |
-| `aimemory.youmengyuRoot` | `D:/Web/asaiwebagent` | 旧数字人仓库根目录，仅用于一次性迁移历史记忆 |
-| `aimemory.youmengyuAutoImport` | `true` | 激活时把旧数字人记忆迁入当前仓库。日常辅助不依赖该目录 |
+| `aimemory.localTwin` | `true` | 插件自动维护风格、焦点和重复归档。内容没变不写盘。关闭则停止自动一轮 |
+| `aimemory.youmengyuAutoImport` | `false` | 已停用。保持关闭，激活时不再扫描外部仓库、不再批量写记忆文件 |
 
 ## 隐私
 

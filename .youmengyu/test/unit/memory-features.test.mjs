@@ -102,13 +102,13 @@ test('记忆面板包含筛选、排序、空间、详情与编辑抽屉', () =>
   ]) {
     assert.ok(panel.includes(token), `panel.ts 缺少 ${token}`);
   }
-  // 首屏直出仍在（脚本被 CSP 限制也不能白屏），虚拟列表接管后重绘
+  // 首屏直出仍在（脚本被 CSP 限制也不能白屏），分页接管后重绘当前页
   assert.match(panel, /const initial = initialRows\.length \? renderInitialRows/);
   // 面板操作必须走白名单命令，禁止任意命令透传
   assert.match(panel, /const ACTION_COMMANDS/);
-  // 虚拟列表与批量管理的数据协议必须存在（百万条目支撑）
-  for (const token of ["case 'loadMore'", "type: 'rows'", "case 'batchDelete'", "type: 'scanReport'", 'renderRowHtml(r, i * 76)']) {
-    assert.ok(panel.includes(token), `panel.ts 缺少虚拟列表/批量管理协议 ${token}`);
+  // 分页与批量管理的数据协议必须存在
+  for (const token of ["case 'page'", 'pageSize: PAGE_SIZE', "case 'batchDelete'", "type: 'scanReport'", 'data-act="rowMenu"']) {
+    assert.ok(panel.includes(token), `panel.ts 缺少分页/批量管理协议 ${token}`);
   }
 });
 
@@ -150,14 +150,14 @@ test('新增命令全部登记且有中文标题', () => {
     'aimemory.profile',
     'aimemory.openPanel',
     'aimemory.import.files',
-    'aimemory.import.youmengyu',
   ]) {
     assert.ok(ids.has(cmd), `package.json 缺少命令 ${cmd}`);
   }
+  assert.ok(!ids.has('aimemory.import.youmengyu'), '数字人导入命令应已移除');
   for (const cmd of pkg.contributes.commands) {
     assert.ok(cmd.title && cmd.category === '游梦鱼·长记忆', `${cmd.command} 缺少分类或标题`);
   }
-  assert.match(pkg.version, /^0\.[4-9]\./, '版本应保持 0.4+');
+  assert.match(pkg.version, /^0\.([4-9]|[1-9]\d+)\./, '版本应保持 0.4+');
 });
 
 test('命令处理器与新增入口在 extension 中注册', () => {

@@ -1,15 +1,14 @@
 {
-  "title": "优化：记忆文件少写、不重复、每拍最多改两个",
-  "summary": "优化：对话里的过程句不再单独占文件；近重复并进已有条目；会话和规则有上限；每一拍最多改写 2 个记忆文件，同一会话 10 分钟内不反复改。",
-  "type": "优化",
+  "title": "查修BUG：面板搜索、AI设置和AI整理",
+  "summary": "查修BUG：搜索按关键词过滤且旧查询不能盖回全量；AI设置和AI整理在当前页面生效；标题改为游梦鱼·长记忆·仓库名。",
+  "type": "查修BUG",
   "files": [
-    "src/agent-learn.ts",
-    "src/agent-loop.ts",
-    "src/twin-local.ts",
-    "src/twin-loop.ts",
-    "src/ai/organize.ts",
-    ".youmengyu/test/unit/agent-learn.test.mjs",
-    ".youmengyu/test/unit/twin-local.test.mjs"
+    "src/panel.ts",
+    "src/extension.ts",
+    "src/ai/settings-panel.ts",
+    "media/panel.js",
+    ".youmengyu/test/unit/panel-list.test.mjs",
+    ".youmengyu/test/unit/panel-open-fallback.test.mjs"
   ],
-  "testCommand": "node --test .youmengyu/test/unit/agent-learn.test.mjs .youmengyu/test/unit/twin-local.test.mjs"
+  "testCommand": "node --test .youmengyu/test/unit/panel-list.test.mjs .youmengyu/test/unit/panel-open-fallback.test.mjs .youmengyu/test/unit/ai-service.test.mjs"
 }

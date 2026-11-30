@@ -1,5 +1,5 @@
 /**
- * 激活后在当前仓库跑本机数字人一拍：身份/目标只补缺，风格/简报/叙事按内容变化才写，
+ * 激活后在当前仓库做一轮记忆维护：身份/目标只补缺，风格/简报/叙事按内容变化才写，
  * 守则与焦点进入长记忆并注入。提交说明命令写入草稿文件和 Git 提交框，不执行提交。
  */
 import { execFile } from 'child_process';
@@ -99,11 +99,11 @@ export function startTwinRuntime(
       if (changed > 0 && vscode.workspace.getConfiguration('aimemory').get<boolean>('autoInject', true)) {
         await generateInject(store, { silent: !manual });
       }
-      out?.(`[twin] 本机一拍完成，变更 ${changed}`);
-      if (manual) notify?.(`本机一拍完成，更新 ${changed} 处`);
+      out?.(`[twin] 插件记忆维护完成，变更 ${changed}`);
+      if (manual) notify?.(`插件记忆维护完成，更新 ${changed} 处`);
     } catch (err) {
-      out?.(`[twin] 本机一拍失败: ${String(err)}`);
-      if (manual) notify?.(`本机一拍失败 ${String(err)}`);
+      out?.(`[twin] 插件记忆维护失败: ${String(err)}`);
+      if (manual) notify?.(`插件记忆维护失败 ${String(err)}`);
     } finally {
       running = false;
     }
@@ -134,7 +134,7 @@ export function startTwinRuntime(
 
   starter = setTimeout(() => void beat(false), START_DELAY_MS);
   timer = setInterval(() => void beat(false), BEAT_MS);
-  out?.('[twin] 本机数字人已接管：守则、焦点、风格、简报、叙事、提交说明');
+  out?.('[twin] 插件记忆维护完成：守则、焦点、风格、简报、叙事、提交说明');
 
   return {
     stop() {

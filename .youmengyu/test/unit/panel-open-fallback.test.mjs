@@ -18,7 +18,15 @@ function fakeHost(appName, ws) {
   const created = [];
   const commands = [];
   const makeWebview = () => {
-    const w = { cspSource: 'vscode-resource:', options: {}, html: '', onDidReceiveMessage: ev(), postMessage: async () => true };
+    const w = {
+      cspSource: 'vscode-resource:',
+      options: {},
+      html: '',
+      _handler: undefined,
+      _posted: [],
+    };
+    w.onDidReceiveMessage = (cb) => { w._handler = cb; return { dispose() {} }; };
+    w.postMessage = async (msg) => { w._posted.push(msg); return true; };
     return w;
   };
   const vscode = {
@@ -30,6 +38,9 @@ function fakeHost(appName, ws) {
       onDidChangeConfiguration: ev(),
     },
     window: {
+      showInformationMessage: async () => {},
+      showWarningMessage: async () => {},
+      showErrorMessage: async () => {},
       createWebviewPanel: (viewType) => {
         const panel = { viewType, webview: makeWebview(), reveal() {}, onDidDispose: ev(), visible: true };
         created.push(panel);
@@ -101,4 +112,47 @@ test('侧栏视图正常解析时不额外打开编辑区（非 Cursor）', asyn
   panel.show(store);
   await new Promise((r) => setTimeout(r, 1200));
   assert.equal(host.created.length, 0);
+});
+
+test('搜索只留下命中的记忆，旧查询晚到也不会把列表打回全量', async (t) => {
+  if (!fs.existsSync(distPanel)) return t.skip('dist/panel.js 未编译');
+  const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'aimem-search-'));
+  const host = fakeHost('Cursor', ws);
+  const { panelMod, storeMod } = loadWith(host.vscode);
+  const store = new storeMod.MemoryStore({ defer: true });
+  store.bindWorkspace();
+  store.add({ title: '游梦鱼标题', content: '这条只属于游梦鱼', tags: ['fact'] });
+  store.add({ title: '别的标题', content: '完全无关的内容abcdef', tags: ['fact'] });
+  const ctx = { extensionPath: repoRoot, extensionUri: { fsPath: repoRoot }, subscriptions: [] };
+  const panel = new panelMod.MemoryPanel(ctx, store);
+  try {
+    panel.show(store);
+    const until = Date.now() + 1500;
+    let web;
+    while (Date.now() < until) {
+      web = host.created[0]?.webview;
+      if (web && web.html && web._handler) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(web && web._handler, '编辑区页面应接住搜索消息');
+    assert.match(web.html, /游梦鱼·长记忆·/);
+    assert.match(web.html, /data-act="aiSettings"/);
+    assert.match(web.html, /AI整理/);
+    const query = (sentAt, text) => web._handler({
+      type: 'query',
+      sentAt,
+      state: { query: text, tag: '', space: '', sort: 'relevance', archived: false },
+    });
+    await query(200, '游梦鱼');
+    await query(100, '');
+    const results = web._posted.filter((m) => m.type === 'results');
+    assert.equal(results.at(-1).total, 1);
+    assert.match(results.at(-1).rows[0].t, /游梦鱼/);
+    await query(300, 'abcdef');
+    const next = web._posted.filter((m) => m.type === 'results');
+    assert.equal(next.at(-1).total, 1);
+    assert.match(next.at(-1).rows[0].c, /abcdef/);
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
 });

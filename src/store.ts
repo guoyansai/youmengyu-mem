@@ -216,6 +216,8 @@ export class MemoryStore {
   private dir = '';
   private doc: MemoryDoc = { version: DOC_VERSION, entries: [] };
   private touchTimer: NodeJS.Timeout | undefined;
+  /** 自己刚写过的文件。监视回放在这几秒内直接忽略，不再整目录重读。 */
+  private quietFiles = new Set<string>();
   private tokenCache = new Map<string, { key: string; tokens: Set<string> }>();
   private _onChange = new vscode.EventEmitter<void>();
   readonly onChange = this._onChange.event;
@@ -376,17 +378,89 @@ export class MemoryStore {
     fs.renameSync(tmp, file);
   }
 
-  /** 每条记忆一个 JSON 文件，只在条目内容/元信息变化时写盘 */
+  /** 每条记忆一个 JSON 文件。字节与磁盘一致时不写，避免仓库一动就刷出一批待提交文件。 */
   private persistEntry(entry: MemoryEntry, fire = true): void {
     if (!this.dir) return;
+    const file = path.join(this.dir, `${entry.id}.json`);
+    const data = stringifyEntry(entry);
+    try {
+      if (fs.readFileSync(file, 'utf-8') === data) return;
+    } catch {
+      /* 文件还不存在，下面会创建 */
+    }
     try {
       fs.mkdirSync(this.dir, { recursive: true });
-      this.writeJsonAtomic(path.join(this.dir, `${entry.id}.json`), stringifyEntry(entry));
+      this.markQuiet(file);
+      this.writeJsonAtomic(file, data);
     } catch (err) {
+      this.quietFiles.delete(path.resolve(file));
       void vscode.window.showErrorMessage(`游梦鱼·长记忆: 写入记忆文件失败（${String(err)}）`);
       return;
     }
     if (fire) this._onChange.fire();
+  }
+
+  private markQuiet(file: string): void {
+    const abs = path.resolve(file);
+    this.quietFiles.add(abs);
+    setTimeout(() => this.quietFiles.delete(abs), 2500);
+  }
+
+  /**
+   * 只重读变化的那一个记忆文件。自己刚写过的、或内容与内存一致的，不扫整目录、不写盘。
+   * 返回内存是否因此变化。
+   */
+  reloadOne(file: string): boolean {
+    if (!this.dir || !file) return false;
+    const abs = path.resolve(file);
+    if (this.quietFiles.has(abs)) return false;
+    const base = path.basename(abs);
+    if (!base.endsWith('.json') || base.startsWith('.')) return false;
+    if (!fs.existsSync(abs)) {
+      const id = base.slice(0, -'.json'.length);
+      const before = this.doc.entries.length;
+      this.doc.entries = this.doc.entries.filter((e) => e.id !== id);
+      const changed = this.doc.entries.length !== before;
+      if (changed) this._onChange.fire();
+      return changed;
+    }
+    let text = '';
+    try {
+      text = fs.readFileSync(abs, 'utf-8').replace(/^\uFEFF/, '');
+    } catch {
+      return false;
+    }
+    const fixed = healConflictText(text);
+    if (fixed && fixed !== text) {
+      this.markQuiet(abs);
+      this.writeJsonAtomic(abs, fixed);
+      text = fixed;
+      this.healed += 1;
+    }
+    let raw: Partial<MemoryEntry> & Partial<MemoryDoc>;
+    try {
+      raw = JSON.parse(text) as Partial<MemoryEntry> & Partial<MemoryDoc>;
+    } catch {
+      return false;
+    }
+    if (isTombstone(raw)) {
+      const id = String(raw.id || base.slice(0, -'.json'.length));
+      const before = this.doc.entries.length;
+      this.doc.entries = this.doc.entries.filter((e) => e.id !== id);
+      const changed = this.doc.entries.length !== before;
+      if (changed) this._onChange.fire();
+      return changed;
+    }
+    if (Array.isArray((raw as MemoryDoc).entries)) return false;
+    if (typeof raw.content !== 'string' || !raw.content.trim()) return false;
+    const next = normalizeEntry(raw);
+    const idx = this.doc.entries.findIndex((e) => e.id === next.id);
+    if (idx >= 0 && stringifyEntry(this.doc.entries[idx]) === stringifyEntry(next)) return false;
+    if (idx >= 0) this.doc.entries[idx] = next;
+    else this.doc.entries.unshift(next);
+    this.tokenCache.delete(next.id);
+    this._onChange.fire();
+    return true;
   }
 
   /** 本机命中计数文件：.local/hits.json（不入库） */
@@ -534,6 +608,7 @@ export class MemoryStore {
   update(id: string, patch: Partial<MemoryEntry>): MemoryEntry | undefined {
     const e = this.doc.entries.find((x) => x.id === id);
     if (!e) return undefined;
+    if (this.patchUnchanged(e, patch)) return e;
     const nextContent = typeof patch.content === 'string' ? patch.content.trim() : e.content;
     const contentChanged = nextContent !== e.content;
     const metaChanged =
@@ -622,10 +697,30 @@ export class MemoryStore {
     return { duplicateGroups: groups, duplicateIds, invalid, meaningless, expired };
   }
 
-  /** 归档（遗忘但留档）/ 恢复 */
+  /** 传入字段与现条目一致时视为无变化，不刷新 updatedAt、不写盘 */
+  private patchUnchanged(e: MemoryEntry, patch: Partial<MemoryEntry>): boolean {
+    if (patch.content !== undefined && String(patch.content).trim() !== e.content) return false;
+    if (patch.title !== undefined && (String(patch.title).trim() || '未命名记忆') !== e.title) return false;
+    if (patch.importance !== undefined && clampImportance(patch.importance) !== e.importance) return false;
+    if (patch.tags !== undefined) {
+      const next = Array.isArray(patch.tags) && patch.tags.length ? patch.tags.map(String).join(',') : 'other';
+      const cur = e.tags?.length ? e.tags.join(',') : 'other';
+      if (next !== cur) return false;
+    }
+    if (patch.pinned !== undefined && Boolean(patch.pinned) !== Boolean(e.pinned)) return false;
+    if (patch.archived !== undefined && Boolean(patch.archived) !== Boolean(e.archived)) return false;
+    if (patch.space !== undefined && normalizeSpace(patch.space) !== normalizeSpace(e.space)) return false;
+    if (patch.expiresAt !== undefined && (patch.expiresAt || '') !== (e.expiresAt || '')) return false;
+    if (patch.source !== undefined && (patch.source || '') !== (e.source || '')) return false;
+    if (patch.facts !== undefined && (patch.facts || []).join('|') !== (e.facts || []).join('|')) return false;
+    if (patch.metadata !== undefined && JSON.stringify(patch.metadata || {}) !== JSON.stringify(e.metadata || {})) return false;
+    return true;
+  }
+
+  /** 归档（遗忘但留档）/ 恢复。状态没变就不写盘。 */
   archive(id: string, archived: boolean): void {
     const e = this.doc.entries.find((x) => x.id === id);
-    if (!e) return;
+    if (!e || Boolean(e.archived) === archived) return;
     e.archived = archived;
     if (archived) e.isLatest = false;
     else e.isLatest = true;

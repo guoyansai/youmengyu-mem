@@ -97,7 +97,17 @@ export class MemoryOrganizer {
         const watcher = vscode.workspace.createFileSystemWatcher(
           base ? new vscode.RelativePattern(base, pattern) : new vscode.RelativePattern(vscode.Uri.file('/'), pattern)
         );
-        const onChange = (uri: vscode.Uri) => this.enqueue({ kind: 'chat', path: uri.fsPath });
+        const onChange = (uri: vscode.Uri) => {
+          const rel = uri.fsPath.replace(/\\/g, '/');
+          if (
+            rel.includes('/.youmengyu/memory/long-memory/') ||
+            rel.includes('/node_modules/') ||
+            rel.includes('/.git/')
+          ) {
+            return;
+          }
+          this.enqueue({ kind: 'chat', path: uri.fsPath });
+        };
         watcher.onDidCreate(onChange);
         watcher.onDidChange(onChange);
         this.watchers.push(watcher);

@@ -1,0 +1,26 @@
+{
+  "id": "ca0279a6031b",
+  "title": "记忆文件维护偏好",
+  "content": "记忆文件应以有用为先，避免重复和过多文件；减少频繁变更，不要一次更新太多文件，并确保记忆准确。",
+  "tags": [
+    "preference"
+  ],
+  "importance": 4,
+  "createdAt": "2026-11-30T06:55:40.462Z",
+  "updatedAt": "2026-11-30T06:55:40.462Z",
+  "source": "ai:consolidate",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "记忆文件应以有用为先，避免重复和过多文件；",
+    "减少频繁变更，不要一次更新太多文件，并确保记忆准确。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "mergedFrom": "43329e814532,0af6da07bdd4,0ae65f89ffaa"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

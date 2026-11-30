@@ -176,6 +176,6 @@ test('panel.js 与 settings-panel.ts 消息协议对齐', () => {
   for (const down of ['aiState', 'toast', 'testResult']) {
     assert.ok(js.includes(`msg.type === '${down}'`), `panel.js 应处理下行 ${down}`);
   }
-  assert.ok(js.includes(`data-tab="ai"`) || readSrc('src/panel.ts').includes(`data-tab="ai"`), '设置页应作为标签页并入记忆面板');
+  assert.ok(js.includes('id="aiapp"') || readSrc('src/panel.ts').includes('id="aiapp"'), '设置页应留在记忆面板的更多页里');
   assert.ok(!/api[_-]?key/i.test(readSrc('package.json')), '密钥不进 package.json');
 });

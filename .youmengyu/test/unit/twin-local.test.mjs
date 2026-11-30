@@ -69,6 +69,7 @@ test('一拍只补缺失的身份和目标，并带上守则、焦点、风格',
   assert.equal(charter.importance, 5);
   assert.equal(charter.content, CHARTER_TEXT);
   assert.match(charter.content, /禁止自动 git add、commit、push/);
+  assert.doesNotMatch(charter.content, /数字人/);
   assert.equal(plan.memories[1].content, '稳住注入块');
   const awareness = plan.files.find((f) => f.rel.endsWith('awareness.md'));
   assert.match(awareness.content, /分支: main/);

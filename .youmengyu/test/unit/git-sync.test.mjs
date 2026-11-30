@@ -195,3 +195,14 @@ test('两个克隆同时改同一条记忆、AGENTS.md 生成块、更新日志�
   assert.equal(read(a, `${STORAGE}/abc123.json`), read(b, `${STORAGE}/abc123.json`));
   fs.rmSync(work, { recursive: true, force: true });
 });
+
+test('注入短句：超过 160 字截断，短句原样保留', () => {
+  const { clipInject, INJECT_CLIP } = merge;
+  assert.equal(INJECT_CLIP, 160);
+  assert.equal(clipInject('短约定'), '短约定');
+  const long = '约'.repeat(200);
+  const cut = clipInject(long);
+  assert.equal(cut.length, 161);
+  assert.ok(cut.endsWith('…'));
+  assert.equal(clipInject('第一行\n第二行'), '第一行 第二行');
+});

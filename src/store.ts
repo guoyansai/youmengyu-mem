@@ -15,6 +15,7 @@ import {
   IssueReport,
 } from './clean';
 import { healConflictText, isTombstone, makeTombstone, stringifyEntry } from './memory-merge';
+import { overlap as overlapScore, similarity as similarityScore, tokenize as tokenizeText } from './rank';
 import { MEMORY_TAGS, MemoryDoc, MemoryEntry, MemoryTag, MemoryVersion } from './types';
 
 /** isExpired 的实现挪到了 clean.ts（纯函数可单测），这里保持原导入路径可用 */
@@ -146,30 +147,16 @@ export function extractFacts(content: string, max = 8): string[] {
 
 /** 分词：拉丁词 + 中文二元组，零依赖的轻量语义近似 */
 export function tokenize(text: string): string[] {
-  const lower = String(text ?? '').toLowerCase();
-  const latin = lower.match(/[a-z0-9_$.-]{2,}/g) || [];
-  const cjkChunks = lower.match(/[\u4e00-\u9fa5]+/g) || [];
-  const grams: string[] = [];
-  for (const chunk of cjkChunks) {
-    if (chunk.length === 1) {
-      grams.push(chunk);
-      continue;
-    }
-    for (let i = 0; i < chunk.length - 1; i += 1) grams.push(chunk.slice(i, i + 2));
-  }
-  return [...latin, ...grams];
+  return tokenizeText(text);
 }
 
 /** 集合重叠度（余弦近似），用于检索重排与关系发现 */
 export function overlap(a: Set<string>, b: Set<string>): number {
-  if (!a.size || !b.size) return 0;
-  let inter = 0;
-  for (const t of a) if (b.has(t)) inter += 1;
-  return inter / Math.sqrt(a.size * b.size);
+  return overlapScore(a, b);
 }
 
 export function similarity(a: string, b: string): number {
-  return overlap(new Set(tokenize(a)), new Set(tokenize(b)));
+  return similarityScore(a, b);
 }
 
 function clampImportance(v: unknown): number {
@@ -223,7 +210,7 @@ export class MemoryStore {
   private touchTimer: NodeJS.Timeout | undefined;
   /** 自己刚写过的文件。监视回放在这几秒内直接忽略，不再整目录重读。 */
   private quietFiles = new Set<string>();
-  private tokenCache = new Map<string, { key: string; tokens: Set<string> }>();
+  private tokenCache = new Map<string, { key: string; tokens: Set<string>; hay: string; title: string }>();
   private _onChange = new vscode.EventEmitter<void>();
   readonly onChange = this._onChange.event;
 
@@ -799,14 +786,27 @@ export class MemoryStore {
   }
 
   private tokensOf(entry: MemoryEntry): Set<string> {
+    return this.packOf(entry).tokens;
+  }
+
+  /** 标题、检索串和分词按条目版本缓存，重复搜索不再逐条重切字符串 */
+  private packOf(entry: MemoryEntry): { tokens: Set<string>; hay: string; title: string } {
     const key = `${entry.updatedAt}|${entry.content.length}|${entry.archived ? 1 : 0}`;
     const cached = this.tokenCache.get(entry.id);
-    if (cached && cached.key === key) return cached.tokens;
+    if (cached && cached.key === key) return cached;
+    const meta = Object.entries(entry.metadata || {})
+      .map(([k, v]) => `${k} ${v}`)
+      .join(' ');
+    const hay = normalize(
+      `${entry.title} ${entry.content} ${(entry.tags || []).join(' ')} ${(entry.facts || []).join(' ')} ${meta}`
+    );
+    const title = normalize(entry.title);
     const tokens = new Set(
       tokenize(`${entry.title} ${entry.content} ${(entry.tags || []).join(' ')} ${(entry.facts || []).join(' ')}`)
     );
-    this.tokenCache.set(entry.id, { key, tokens });
-    return tokens;
+    const pack = { key, tokens, hay, title };
+    this.tokenCache.set(entry.id, pack);
+    return pack;
   }
 
   /**
@@ -857,13 +857,9 @@ export class MemoryStore {
     const scored = pool.map((e) => {
       let hit = false;
       let score = 0;
-      const meta = Object.entries(e.metadata || {})
-        .map(([k, v]) => `${k} ${v}`)
-        .join(' ');
-      const hay = normalize(
-        `${e.title} ${e.content} ${(e.tags || []).join(' ')} ${(e.facts || []).join(' ')} ${meta}`
-      );
-      const title = normalize(e.title);
+      const pack = this.packOf(e);
+      const hay = pack.hay;
+      const title = pack.title;
       for (const t of terms) {
         if (!hay.includes(t)) continue;
         hit = true;
@@ -871,7 +867,7 @@ export class MemoryStore {
         if (title.includes(t)) score += 3;
         if ((e.tags || []).includes(t)) score += 2;
       }
-      const sim = overlap(qTokens, this.tokensOf(e));
+      const sim = overlap(qTokens, pack.tokens);
       if (sim > 0.12) hit = true;
       score += sim * 12;
       if (e.pinned) score += 5;

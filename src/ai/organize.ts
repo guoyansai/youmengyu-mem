@@ -188,7 +188,7 @@ export class MemoryOrganizer {
       detailParts.push(`来源 ${sources.length} 个（${sources.map((s) => s.label).join('、')}）`);
       // 自动记录每轮最多落 2 个新文件，避免一次刷出一批记忆
       const max = Math.min(this.engine.prefs.maxAutoEntries, 2);
-      const existing = this.digestEntries(60);
+      const existing = this.digestEntries(24);
       for (const src of sources) {
         if (added >= max) break;
         const cands = await this.extractCandidates(src, existing);
@@ -400,10 +400,16 @@ export class MemoryOrganizer {
     void vscode.commands.executeCommand('aimemory.inject.generate');
   }
 
-  /** 记忆摘要：给提炼时的「已有记忆」参照，避免重复入库。 */
+  /** 记忆摘要：只给整理模型看置顶和高重要性短句，避免把全库塞进提示词。 */
   private digestEntries(limit: number): string {
     return this.store.entries
-      .filter((e) => !e.archived)
+      .filter((e) => !e.archived && e.metadata?.inject !== 'skip')
+      .sort(
+        (a, b) =>
+          Number(!!b.pinned) - Number(!!a.pinned) ||
+          b.importance - a.importance ||
+          b.updatedAt.localeCompare(a.updatedAt)
+      )
       .slice(0, limit)
       .map((e) => `- ${e.title}｜[${e.tags.join(',')}]｜${e.content.replace(/\s+/g, ' ').slice(0, 60)}`)
       .join('\n');

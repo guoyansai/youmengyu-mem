@@ -2,18 +2,28 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { clipInject } from './memory-merge';
+import { layoutRag, RAG_RESIDENT_BUDGET, REACT_PROTOCOL, renderIndex } from './rag-react';
 import { MemoryStore } from './store';
 import { MemoryEntry, TAG_LABEL } from './types';
 
 const MARK_START = '<!-- aimemory:start -->';
 const MARK_END = '<!-- aimemory:end -->';
 
-function tagText(e: MemoryEntry): string {
+function tagText(e: { tags?: string[] }): string {
   return (e.tags || []).map((t) => TAG_LABEL[t] || t).join('/');
 }
 
+type Renderable = {
+  title: string;
+  content: string;
+  tags?: string[];
+  importance: number;
+  pinned?: boolean;
+  facts?: string[];
+};
+
 /** 把记忆条目渲染为 Markdown 文本块；画像里的条目额外展开事实，正文截短 */
-export function renderEntries(entries: MemoryEntry[], options: { facts?: boolean } = {}): string {
+export function renderEntries(entries: Renderable[], options: { facts?: boolean } = {}): string {
   const lines: string[] = [];
   for (const e of entries) {
     const star = e.pinned ? '⭐ ' : '';
@@ -34,9 +44,18 @@ export interface InjectSections {
   rest: MemoryEntry[];
 }
 
-/** 生成注入块内容：静态画像 → 动态画像 → 长期记忆条目 */
-export function buildInjectBlock(sections: InjectSections, repoName: string): string {
-  const { profile, dynamic, rest } = sections;
+/**
+ * 生成注入块。默认按字符预算写常驻短句，其余只留检索索引。
+ * indexRest 为 false 时保留去重后的正文，供「复制全部记忆上下文」使用。
+ */
+export function buildInjectBlock(
+  sections: InjectSections,
+  repoName: string,
+  budget = RAG_RESIDENT_BUDGET,
+  indexRest = true
+): string {
+  const laid = layoutRag(sections, budget, indexRest);
+  const has = laid.profile.length + laid.dynamic.length + laid.rest.length + laid.index.length > 0;
   const head = [
     MARK_START,
     '',
@@ -44,19 +63,32 @@ export function buildInjectBlock(sections: InjectSections, repoName: string): st
     '',
     '> 本区块由「游梦鱼·长记忆」插件自动维护，请勿手动编辑标记对之间内容。',
     '> AI 助手（Agent / Cline / Copilot / Cursor）在本仓库工作时，必须遵守以下长期记忆与仓库既有规则；能从记忆确定的约定直接执行，不必重复确认。',
-    '',
   ];
+  if (has && indexRest) {
+    head.push('> 常驻块只保留最高优先短句。其余在检索索引，按执行协议按需取回。', '', REACT_PROTOCOL, '');
+  } else {
+    head.push('');
+  }
   const body: string[] = [];
-  if (profile.length) {
-    body.push('## 仓库画像（最高优先）', '', renderEntries(profile, { facts: true }), '');
+  if (laid.profile.length) {
+    body.push('## 仓库画像（最高优先）', '', renderEntries(laid.profile, { facts: true }), '');
   }
-  if (dynamic.length) {
-    body.push('## 近期动态画像', '', renderEntries(dynamic), '');
+  if (laid.dynamic.length) {
+    body.push('## 近期动态画像', '', renderEntries(laid.dynamic), '');
   }
-  if (rest.length) {
-    body.push('## 长期记忆条目', '', renderEntries(rest), '');
+  if (laid.rest.length) {
+    body.push('## 长期记忆条目', '', renderEntries(laid.rest), '');
+  } else if (laid.index.length) {
+    body.push(
+      '## 长期记忆条目',
+      '',
+      '检索索引（无正文。缺规则时用 memory_search，再按 id 用 memory_get）：',
+      '',
+      renderIndex(laid.index),
+      ''
+    );
   }
-  if (!profile.length && !dynamic.length && !rest.length) body.push('（暂无记忆条目）');
+  if (!has) body.push('（暂无记忆条目）');
   return [...head, ...body, MARK_END].join('\n');
 }
 
@@ -98,8 +130,10 @@ export async function generateInject(store: MemoryStore, opts?: { silent?: boole
   const cfg = vscode.workspace.getConfiguration('aimemory');
   const targets = cfg.get<string[]>('injectTargets', ['AGENTS.md']);
   const limit = cfg.get<number>('maxInjectEntries', 60);
+  const budgetRaw = cfg.get<number>('injectBudget', RAG_RESIDENT_BUDGET);
+  const budget = Number.isFinite(budgetRaw) ? Math.max(400, budgetRaw) : RAG_RESIDENT_BUDGET;
   const repoName = path.basename(root);
-  const block = buildInjectBlock(collectSections(store, limit), repoName);
+  const block = buildInjectBlock(collectSections(store, limit), repoName, budget, true);
   const results: string[] = [];
   for (const rel of targets) {
     const abs = path.join(root, rel);
@@ -121,5 +155,5 @@ export async function generateInject(store: MemoryStore, opts?: { silent?: boole
 export function buildFullContext(store: MemoryStore): string {
   const limit = vscode.workspace.getConfiguration('aimemory').get<number>('maxInjectEntries', 60);
   const repoName = store.workspaceRoot ? path.basename(store.workspaceRoot) : 'repo';
-  return buildInjectBlock(collectSections(store, limit), repoName);
+  return buildInjectBlock(collectSections(store, limit), repoName, RAG_RESIDENT_BUDGET, false);
 }

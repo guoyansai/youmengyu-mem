@@ -2,12 +2,21 @@
 
 ## Unreleased
 
+- 注入改为常驻短规则 + 检索索引：AGENTS.md 按字符预算只留最高优先短句，雷同条合并，其余用 id 索引。Agent 按 ReAct 调用只读 MCP `memory_search` / `memory_get` 按需取回，避免每次开工把记忆全文装进上下文
 - 修复 Cursor 里点开「游梦鱼·长记忆」侧栏一片空白：Cursor 改为在编辑区打开同一记忆面板，侧栏 webview 延迟再画一次，不再先把主侧边栏切回 Agent
 - 按 git 用户自动维护 `CHANGELOG+用户名.md`（AI 工作和个人更新）并写入完整的 `CHANGELOG.md`。两条日志都按小时分节；`npm run package` 时在当前小时标上版本号
 - 本机接管数字人的日常编程辅助：打开工作区即播种身份与目标（已有不覆盖）、对照源码写风格、写开工简报和叙事，并把守则与当前焦点注入长记忆。正文完全相同的重复记忆归档保留更重要的一份。命令「起草提交说明」写入 Changes 框，不执行提交。可用 `aimemory.localTwin` 关闭自动一拍
 - 安装即自动记住当前工作区 Agent 的全部对话：会话留档可检索（不进入注入块），其中的规则、约定和教训写入长记忆
 - 同一约定再次出现时重要性 +1，最高到 P5，进入仓库画像
 - `aimemory.autoInject` 默认改为开启：激活时把长记忆写入 `AGENTS.md`，标记对之外的项目规则不动；内容未变不写盘。可用 `aimemory.autoAgentMemory` 关闭对话监听
+
+### 2026-12-01 18:00
+
+- AI：将插件按照RAG MCP ReAct方案优化更新，同时再进一步参考类似项目 提升插件性能，和执行效能、效率，降低token消耗量。
+
+### 2026-11-30 19:00
+
+- AI：@c:\Users\WEB\.cursor\projects\d-Web-aicodingmem\terminals\1.txt:794-797
 
 ### 2026-11-30 16:00 · v0.16.1
 

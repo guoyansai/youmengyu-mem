@@ -9,6 +9,8 @@ import { takeDevPanelOpen } from './dev-open';
 import { startTwinRuntime } from './twin-loop';
 import { ensureGitSync } from './git-sync';
 import { generateInject } from './inject';
+import { installMemoryMcp } from './mcp-config';
+import { callTool } from './mcp-server';
 import { MemoryPanel } from './panel';
 import { MemoryStore } from './store';
 
@@ -39,6 +41,7 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
   );
   store.bindWorkspace();
   panel.notifyStoreChanged();
+  registerMemoryTools(context, store, out);
   out.appendLine(
     `[store] root=${store.workspaceRoot ?? '(未打开工作区)'} ready=${store.ready} entries=${store.entries.length}`
   );
@@ -176,6 +179,17 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
       out.appendLine(`[git-sync] 初始化失败: ${String(err)}`);
     }
     if (store.healed) out.appendLine(`[git-sync] 已按字段合并修复 ${store.healed} 个带冲突标记的记忆文件`);
+    try {
+      const notes = installMemoryMcp({
+        root,
+        distDir: path.join(context.extensionPath, 'dist'),
+        storageRel: store.storageFileRel,
+        enabled: cfg.get<boolean>('mcp', true),
+      });
+      if (notes.length) out.appendLine(`[mcp] ${notes.join('；')}`);
+    } catch (err) {
+      out.appendLine(`[mcp] 注册失败: ${String(err)}`);
+    }
     let reloadTimer: ReturnType<typeof setTimeout> | undefined;
     const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(root, `${store.storageFileRel}/*.json`)
@@ -271,4 +285,40 @@ async function resolveEntry(store: MemoryStore, nodeOrId: any) {
 
 export function deactivate(): void {
   // 无常驻资源
+}
+
+/** 宿主语言模型工具。与 MCP 共用只读检索，失败不影响插件激活。 */
+function registerMemoryTools(
+  context: vscode.ExtensionContext,
+  store: MemoryStore,
+  out: vscode.OutputChannel
+): void {
+  try {
+    const answer = (name: 'memory_search' | 'memory_get', input: Record<string, unknown>) => {
+      if (!store.ready || !store.workspaceRoot) return '请先打开一个工作区。';
+      return callTool(name, input, { root: store.workspaceRoot, storageRel: store.storageFileRel }).text;
+    };
+    context.subscriptions.push(
+      vscode.lm.registerTool('youmengyu_memory_search', {
+        prepareInvocation() {
+          return { invocationMessage: '检索仓库记忆' };
+        },
+        invoke(options) {
+          const text = answer('memory_search', (options.input || {}) as Record<string, unknown>);
+          return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
+        },
+      }),
+      vscode.lm.registerTool('youmengyu_memory_get', {
+        prepareInvocation() {
+          return { invocationMessage: '读取一条仓库记忆' };
+        },
+        invoke(options) {
+          const text = answer('memory_get', (options.input || {}) as Record<string, unknown>);
+          return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
+        },
+      })
+    );
+  } catch (err) {
+    out.appendLine(`[mcp] 语言模型工具未注册: ${String(err)}`);
+  }
 }

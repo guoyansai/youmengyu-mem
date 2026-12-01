@@ -1894,7 +1894,7 @@ function renderHtml(
 
   <section id="moreapp" class="page${page('more')}">
     <h2>${icon('star')} 仓库画像</h2>
-    <p class="muted small">置顶和 P5 会写进 AGENTS.md，正文只保留短句，少占编程 token。点一条可看详情。</p>
+    <p class="muted small">置顶和 P5 进入常驻画像；其余只留检索索引，需要时再按条取回，少占 token。点一条可看详情。</p>
     <div class="profile" id="profile">${renderProfile(store)}</div>
     <h2>${icon('layers')} 导入 / 导出</h2>
     <label class="field"><span>JSON</span><textarea id="iojson" rows="6" placeholder="粘贴记忆 JSON，或点下面的按钮把当前记忆填进来"></textarea></label>

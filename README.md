@@ -6,7 +6,7 @@
 
 ## 它解决什么问题
 
-AI 编程助手（Copilot / Cursor / Cline / Claude Code / 各类 Agent）每次进入仓库都是"失忆"的：同样的坑反复踩，同样的约定反复交代。本插件把仓库的**教训、决策、架构、偏好、关键 Bug 与事实**沉淀为结构化记忆，自动生成 AI 可读的注入块（`AGENTS.md` 等），让任何 AI 助手开工前先读完仓库记忆。
+AI 编程助手（Copilot / Cursor / Cline / Claude Code / 各类 Agent）每次进入仓库都是"失忆"的：同样的坑反复踩，同样的约定反复交代。本插件把仓库的**教训、决策、架构、偏好、关键 Bug 与事实**沉淀为结构化记忆。开工时只把最高优先的短规则写进 `AGENTS.md`，其余按任务检索，避免把整库记忆装进上下文。
 
 ## 核心特性
 
@@ -21,7 +21,9 @@ AI 编程助手（Copilot / Cursor / Cline / Claude Code / 各类 Agent）每次
 - **记忆面板**：卡片网格 + 筛选排序 + 仓库画像条 + 详情抽屉（事实 / 关系 / 版本 / 元数据）+ 行内编辑，深色浅色主题自适应
 - **侧栏浏览**：按标签分组；QuickPick 快速搜索（`Ctrl+Alt+M`）
 - **Git 提炼**：多选最近提交，一键提炼为记忆草稿（可统一指定空间）
-- **注入生成**：标记对安全写入 `AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.github/copilot-instructions.md`，不动文件其余内容。每条只注入短句，避免长文占满编程 token
+- **注入生成**：标记对安全写入 `AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.github/copilot-instructions.md`，不动文件其余内容。常驻块有字符预算，雷同条只留一条；其余记忆写成检索索引
+- **按需检索（RAG + ReAct）**：注入块里写明三步——先看常驻规则，缺了再检索，拿到就做。检索工具每次最多 5 条短句
+- **只读 MCP**：激活后向 `.cursor/mcp.json` 与 `.vscode/mcp.json` 注册 `youmengyu-mem`（`memory_search` / `memory_get`）。服务脚本在已忽略的 `.youmengyu/.local/mcp/`，配置只用相对路径
 - **批量导入**：JSON 一键合并（同内容自动去重）；也可多选 `md` / `txt` 文档批量入库并自动事实化
 - **按条目存储**：`<仓库>/.youmengyu/memory/long-memory/<id>.json`，原子写入（tmp+rename）。内容与磁盘一致时不写盘，仓库里的其它文件变动不会把记忆目录刷成一批待提交。命中计数放 `.local/hits.json` 并由嵌套 `.gitignore` 排除
 - **平滑升级**：0.1-0.3 的旧单体 `memories.json`（`.aimemory/` 或 `.youmengyu/` 根）首次启动自动拆成按条目存储，迁移成功后删除旧文件，不留重复数据
@@ -66,7 +68,9 @@ AI 编程助手（Copilot / Cursor / Cline / Claude Code / 各类 Agent）每次
 
 ## 长期记忆条目
 
-- **构建产物不再提交**（决策·P3）: dist 与 node_modules 一律走 .gitignore
+检索索引（无正文。缺规则时用 memory_search，再按 id 用 memory_get）：
+
+- `a1b2c3d4e5f6` **构建产物不再提交**（P3）
 <!-- aimemory:end -->
 ```
 
@@ -76,7 +80,9 @@ AI 编程助手（Copilot / Cursor / Cline / Claude Code / 各类 Agent）每次
 |------|------|------|
 | `aimemory.storageDir` | `.youmengyu/memory/long-memory` | 记忆存储目录（相对仓库根，每条一个 JSON） |
 | `aimemory.injectTargets` | `["AGENTS.md"]` | 注入目标文件（可多选） |
-| `aimemory.maxInjectEntries` | `60` | 注入块最多条数（画像优先；每条正文截到约 160 字，降低 token） |
+| `aimemory.maxInjectEntries` | `60` | 参与挑选的条数上限。常驻正文另受字符预算约束 |
+| `aimemory.injectBudget` | `1600` | 仓库画像 + 近期动态的字符预算，超出部分只留检索索引 |
+| `aimemory.mcp` | `true` | 注册只读记忆 MCP。关闭则不再写入项目 MCP 配置 |
 | `aimemory.autoInject` | `true` | 安装后自动把长记忆写入注入文件，供当前 Agent 开工读取；内容未变不写盘 |
 | `aimemory.autoAgentMemory` | `true` | 自动记住当前工作区 Agent 对话，并提炼、强化长记忆。关闭则停止监听 |
 | `aimemory.localTwin` | `true` | 插件自动维护风格、焦点和重复归档。内容没变不写盘。关闭则停止自动一轮 |

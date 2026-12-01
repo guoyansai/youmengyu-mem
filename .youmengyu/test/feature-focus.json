@@ -1,12 +1,16 @@
 {
-  "title": "优化：深度反刍雷同记忆自动合并",
-  "summary": "优化：打开记忆库或再次写入时，把只差时间戳和重复次数的深度反刍收成一条，避免列表里堆重复失败。",
+  "title": "优化：RAG + MCP + ReAct 降低注入 token",
+  "summary": "优化：常驻画像按字符预算写入 AGENTS.md，雷同条合并，其余只留检索索引；只读 MCP memory_search / memory_get 按需取回。",
   "type": "优化",
   "files": [
-    "src/clean.ts",
+    "src/rag-react.ts",
+    "src/mcp-server.ts",
+    "src/mcp-config.ts",
+    "src/rank.ts",
+    "src/inject.ts",
+    "src/extension.ts",
     "src/store.ts",
-    "src/panel.ts",
-    ".youmengyu/test/unit/clean-and-panel.test.mjs"
+    ".youmengyu/test/unit/rag-react.test.mjs"
   ],
-  "testCommand": "node --test .youmengyu/test/unit/clean-and-panel.test.mjs"
+  "testCommand": "node --test .youmengyu/test/unit/rag-react.test.mjs"
 }

@@ -2,7 +2,7 @@
   "name": "youmengyu-mem",
   "displayName": "游梦鱼·长记忆 (AI Memory for Git Repos)",
   "description": "给每个 Git 仓库一份可长期积累、可注入 AI 编程助手的本地长记忆。安装后记住对话、抽出规则、把短记忆写进 AGENTS.md，对照代码风格并起草提交说明，减少重复交代和 token。",
-  "version": "0.17.1",
+  "version": "0.18.0",
   "publisher": "youmengyu-mem",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -234,7 +234,18 @@
         "aimemory.maxInjectEntries": {
           "type": "number",
           "default": 60,
-          "description": "注入块中最多包含的记忆条数（按重要性+置顶优先）"
+          "description": "参与注入挑选的记忆条数上限（按重要性+置顶优先）。常驻正文另受 aimemory.injectBudget 约束，其余只进检索索引"
+        },
+        "aimemory.injectBudget": {
+          "type": "number",
+          "default": 1600,
+          "minimum": 400,
+          "description": "常驻注入块的字符预算（仓库画像 + 近期动态）。超出的条目只留检索索引，由 MCP memory_search 按需取回"
+        },
+        "aimemory.mcp": {
+          "type": "boolean",
+          "default": true,
+          "description": "向当前仓库注册只读记忆 MCP（memory_search / memory_get）。服务文件放在已忽略的 .youmengyu/.local/mcp/，配置写相对路径。关闭则不再写入 .cursor/mcp.json 与 .vscode/mcp.json"
         },
         "aimemory.autoInject": {
           "type": "boolean",
@@ -268,6 +279,56 @@
         }
       }
     },
+    "languageModelTools": [
+      {
+        "name": "youmengyu_memory_search",
+        "tags": [
+          "memory"
+        ],
+        "toolReferenceName": "memorySearch",
+        "displayName": "搜索仓库记忆",
+        "modelDescription": "按当前任务关键词检索本仓库的记忆，最多返回 5 条短句。常驻规则已够用时不要调用。",
+        "icon": "$(search)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "任务关键词，如模块名、文件名或约定"
+            },
+            "limit": {
+              "type": "number",
+              "description": "1 到 5，默认 3"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      },
+      {
+        "name": "youmengyu_memory_get",
+        "tags": [
+          "memory"
+        ],
+        "toolReferenceName": "memoryGet",
+        "displayName": "读取一条仓库记忆",
+        "modelDescription": "按 id 读取一条记忆，正文已截断。不要连续读取很多条。",
+        "icon": "$(book)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "记忆 id，来自搜索结果或检索索引"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      }
+    ],
     "keybindings": [
       {
         "command": "aimemory.search",

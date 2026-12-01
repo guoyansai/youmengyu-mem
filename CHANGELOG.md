@@ -10,6 +10,10 @@
 - 同一约定再次出现时重要性 +1，最高到 P5，进入仓库画像
 - `aimemory.autoInject` 默认改为开启：激活时把长记忆写入 `AGENTS.md`，标记对之外的项目规则不动；内容未变不写盘。可用 `aimemory.autoAgentMemory` 关闭对话监听
 
+### 2026-12-01 19:00 · v0.19.0
+
+- AI：@c:\Users\WEB\.cursor\projects\d-Web-aicodingmem\terminals\1.txt:56-60
+
 ### 2026-12-01 18:00
 
 - AI：将插件按照RAG MCP ReAct方案优化更新，同时再进一步参考类似项目 提升插件性能，和执行效能、效率，降低token消耗量。

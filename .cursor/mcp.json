@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "youmengyu-mem": {
+      "command": "node",
+      "args": [
+        ".youmengyu/.local/mcp/mcp-server.js"
+      ],
+      "env": {
+        "AIMEMORY_STORAGE": ".youmengyu/memory/long-memory"
+      }
+    }
+  }
+}

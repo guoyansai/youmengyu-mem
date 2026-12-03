@@ -1,6 +1,6 @@
 {
   "files": {
-    "AGENTS.md": 6,
+    "AGENTS.md": 7,
     "src/agent-learn.ts": 2,
     "src/agent-loop.ts": 2,
     "src/extension.ts": 3,
@@ -33,12 +33,15 @@
     "youmengyu.ts": 1,
     ".twin/ops-state.json": 1,
     "src/memory-merge.ts": 1,
-    "twin-loop.ts": 1
+    "twin-loop.ts": 1,
+    ".cursor/mcp.json": 1,
+    ".vscode/mcp.json": 1
   },
   "commands": {
     "git 用户名是「游梦鱼」，所以个人文件是 `CHANGELOG+游梦鱼.md…": 1,
     "git rm .youmengyu/runs": 1,
-    "Git": 2
+    "Git": 2,
+    "npx vsce": 1
   },
-  "updatedAt": "2026-11-25T09:00:34.216Z"
+  "updatedAt": "2026-12-02T03:11:25.427Z"
 }

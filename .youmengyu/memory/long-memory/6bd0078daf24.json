@@ -7,7 +7,7 @@
   ],
   "importance": 4,
   "createdAt": "2026-11-24T07:52:29.943Z",
-  "updatedAt": "2026-11-30T06:55:40.476Z",
+  "updatedAt": "2026-12-03T02:38:50.251Z",
   "source": ".youmengyu/memory/semantic/user-preferences.md",
   "uses": 0,
   "pinned": false,
@@ -22,10 +22,20 @@
     "来源": "游梦鱼数字人",
     "文件": ".youmengyu/memory/semantic/user-preferences.md"
   },
-  "archived": true,
+  "archived": false,
   "isLatest": false,
   "relations": [],
   "versions": [
+    {
+      "title": "user-preferences",
+      "content": "# user-preferences\n## 2026-09-09T07:24:57.053Z\n主人偏好：最小改动原则、省 token、不破坏已有功能\n\n## 2026-09-09T07:25:07.978Z\n主人偏好：最小改动原则、省 token、不破坏已有功能",
+      "tags": [
+        "preference"
+      ],
+      "importance": 4,
+      "updatedAt": "2026-11-30T06:55:40.476Z",
+      "note": "合并前"
+    },
     {
       "title": "user-preferences",
       "content": "# user-preferences\n## 2026-09-09T07:24:57.053Z\n主人偏好：最小改动原则、省 token、不破坏已有功能\n\n## 2026-09-09T07:25:07.978Z\n主人偏好：最小改动原则、省 token、不破坏已有功能",

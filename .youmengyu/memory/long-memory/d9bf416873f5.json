@@ -6,10 +6,11 @@
     "fact"
   ],
   "importance": 3,
-  "createdAt": "2026-11-30T01:53:25.360Z",
-  "updatedAt": "2026-11-30T08:44:29.723Z",
+  "createdAt": "2026-12-03T02:38:50.247Z",
+  "updatedAt": "2026-12-03T02:38:51.853Z",
   "source": ".youmengyu/memory/semantic/ruminate.md",
   "uses": 0,
+  "pinned": false,
   "space": "数字人",
   "facts": [
     "## 深度反刍（已合并）",
@@ -34,7 +35,7 @@
         "fact"
       ],
       "importance": 3,
-      "updatedAt": "2026-11-30T01:53:25.360Z",
+      "updatedAt": "2026-12-03T02:38:50.247Z",
       "note": "雷同反刍已合并"
     }
   ]

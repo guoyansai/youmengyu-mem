@@ -1,0 +1,25 @@
+{
+  "id": "98f9a9ed6e47",
+  "title": "工作室树脚本切换时 flush 模板写入",
+  "content": "复用工作室树或切换脚本时，模板 fs.write 需包一层 flush，否则树盖层的改动保存后仍可能是旧脚本。",
+  "tags": [
+    "decision"
+  ],
+  "importance": 4,
+  "createdAt": "2026-12-08T06:21:56.096Z",
+  "updatedAt": "2026-12-08T06:21:56.096Z",
+  "source": "ai:consolidate",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "复用工作室树或切换脚本时，模板 fs.write 需包一层 flush，否则树盖层的改动保存后仍可能是旧脚本。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "mergedFrom": "356bd45a98f7,6b13222366f4,1519c171701d"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

@@ -1,0 +1,26 @@
+{
+  "id": "897966e39a29",
+  "title": "Monaco 补全 provider 幂等注册",
+  "content": "Monaco 是进程级单例，补全 provider 重复注册会叠加；新页面应复用 registerLanguages 的幂等实现，避免自行挂 provider。",
+  "tags": [
+    "decision"
+  ],
+  "importance": 4,
+  "createdAt": "2026-12-08T06:21:56.085Z",
+  "updatedAt": "2026-12-08T06:21:56.085Z",
+  "source": "ai:consolidate",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "Monaco 是进程级单例，补全 provider 重复注册会叠加；",
+    "新页面应复用 registerLanguages 的幂等实现，避免自行挂 provider。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "mergedFrom": "00491afb580d,be7ef140aa7b,bab5b7924824"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

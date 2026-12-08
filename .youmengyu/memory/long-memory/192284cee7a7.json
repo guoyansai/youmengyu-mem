@@ -7,9 +7,10 @@
   ],
   "importance": 4,
   "createdAt": "2026-11-24T11:42:06.660Z",
-  "updatedAt": "2026-11-24T11:42:06.660Z",
+  "updatedAt": "2026-12-08T06:23:17.787Z",
   "source": "ai:consolidate",
   "uses": 0,
+  "pinned": false,
   "space": "default",
   "facts": [
     "重复构建必验二次，宿主 safe-delete 钩子会代理 fs 删除。",
@@ -19,8 +20,8 @@
     "by": "ai-organizer",
     "mergedFrom": "34eaebd1911b,db2959631729"
   },
-  "archived": false,
-  "isLatest": true,
+  "archived": true,
+  "isLatest": false,
   "relations": [],
   "versions": []
 }

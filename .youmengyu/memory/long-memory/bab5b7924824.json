@@ -7,7 +7,7 @@
   ],
   "importance": 4,
   "createdAt": "2026-11-24T07:52:29.950Z",
-  "updatedAt": "2026-11-25T03:02:36.099Z",
+  "updatedAt": "2026-12-08T06:21:56.094Z",
   "source": ".youmengyu/memory/procedural/monaco-是进程级单例-补全-provider-重复注册会叠加-新页面要复用.md",
   "uses": 0,
   "pinned": false,
@@ -20,7 +20,7 @@
     "来源": "游梦鱼数字人",
     "文件": ".youmengyu/memory/procedural/monaco-是进程级单例-补全-provider-重复注册会叠加-新页面要复用.md"
   },
-  "archived": false,
+  "archived": true,
   "isLatest": false,
   "relations": [],
   "versions": [

@@ -136,7 +136,7 @@ test('搜索只留下命中的记忆，旧查询晚到也不会把列表打回�
     }
     assert.ok(web && web._handler, '编辑区页面应接住搜索消息');
     assert.match(web.html, /游梦鱼·长记忆·/);
-    assert.match(web.html, /data-act="aiSettings"/);
+    assert.doesNotMatch(web.html, /data-act="aiSettings"/);
     assert.match(web.html, /AI整理/);
     const query = (sentAt, text) => web._handler({
       type: 'query',

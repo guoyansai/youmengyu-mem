@@ -7,7 +7,7 @@
   ],
   "importance": 4,
   "createdAt": "2026-11-24T07:52:29.961Z",
-  "updatedAt": "2026-11-25T03:02:36.111Z",
+  "updatedAt": "2026-12-08T06:23:17.793Z",
   "source": ".youmengyu/memory/procedural/重复构建必须验二次-宿主safe-delete钩子会代理fs删除-生成目录改用同.md",
   "uses": 0,
   "pinned": false,
@@ -19,7 +19,7 @@
     "来源": "游梦鱼数字人",
     "文件": ".youmengyu/memory/procedural/重复构建必须验二次-宿主safe-delete钩子会代理fs删除-生成目录改用同.md"
   },
-  "archived": false,
+  "archived": true,
   "isLatest": false,
   "relations": [],
   "versions": [

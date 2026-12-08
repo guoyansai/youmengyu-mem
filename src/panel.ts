@@ -1846,10 +1846,8 @@ export function renderHtml(
         <button type="button" class="search-clear${state.query ? '' : ' off'}" id="qclear" data-act="searchClear" title="清除搜索" aria-label="清除搜索">×</button>
         <span class="search-count" title="当前结果"><b id="total">${matched.length}</b></span>
       </div>
-      <button type="button" class="btn" data-act="aiSettings" title="AI 服务设置：离线 / 在线 / 免费">${icon('gear')}AI设置</button>
-      <button type="button" class="btn ai-organize" data-act="aiOrganize" title="用已配置的 AI 通路立即记录并整理记忆，不占用开发 Agent 的 token">${icon('sparkle')}AI整理</button>
+      <button type="button" class="btn ai-organize" data-act="aiOrganize" title="用已配置的 AI 通路立即记录并整理记忆，不占用开发 Agent 的 token；AI 通路在「更多」页设置">${icon('sparkle')}AI整理</button>
       <button type="button" class="btn" id="filterbtn" data-act="filterToggle" title="排序、空间、已归档">筛选</button>
-      <button type="button" class="btn primary" data-act="add" title="新建记忆">${icon('plus')}新建</button>
       <div class="overflow">
         <button type="button" class="btn" data-act="menuToggle" id="menubtn" title="更多操作">···</button>
         <div class="menu-pop off" id="menupop">

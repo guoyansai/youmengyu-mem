@@ -1,0 +1,27 @@
+{
+  "id": "bcf663c92850",
+  "title": "权限目录与 capability 命名排障",
+  "content": "权限目录以 capabilities.list() 返回的 id 为准；菜单 capability 必须与后端登记同名。排障先检查 /api/auth/permissions，再检查 can()。",
+  "tags": [
+    "lesson"
+  ],
+  "importance": 4,
+  "createdAt": "2026-12-08T06:23:17.795Z",
+  "updatedAt": "2026-12-08T06:23:17.795Z",
+  "source": "ai:consolidate",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "权限目录以 capabilities.list() 返回的 id 为准；",
+    "菜单 capability 必须与后端登记同名。",
+    "排障先检查 /api/auth/permissions，再检查 can()。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "mergedFrom": "34eaebd1911b,2f8553a4b82d"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

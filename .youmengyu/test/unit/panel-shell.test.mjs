@@ -70,6 +70,9 @@ test('顶部工具条按钮只留一份：AI整理在工具条，···菜单不
   for (const act of ['scan', 'inject', 'copyAll', 'refresh']) {
     assert.match(pop, new RegExp(`data-act="${act}"`));
   }
+  // 写入页与工具条去重：新建 / AI设置 按钮已去掉，功能由「写入」标签和「更多」页承载
+  assert.doesNotMatch(panel, /data-act="add" title="新建记忆"/);
+  assert.doesNotMatch(panel, /data-act="aiSettings"/);
   // 白名单同步收窄，死键不再放行
   const whitelist = panel.slice(panel.indexOf('ACTION_COMMANDS'), panel.indexOf('};', panel.indexOf('ACTION_COMMANDS')));
   assert.doesNotMatch(whitelist, /git:|search:|import:|export:/);

@@ -75,8 +75,9 @@ test('AI 整理按钮与刷新不是同一套外形', () => {
   const popSlice = panelTs.slice(panelTs.indexOf('id="menupop"'), panelTs.indexOf('</div>\n        </div>'));
   assert.doesNotMatch(popSlice, /data-act="aiOrganize"/);
   assert.doesNotMatch(popSlice, /data-act="import"|data-act="export"|data-act="search"/);
-  assert.match(panelTs, /data-act="aiSettings"/);
-  assert.match(panelTs, /icon\('gear'\)\}AI设置/);
+  // 2026-12 去重：AI设置按钮并入「更多」页，工具条不再放第二份入口
+  assert.doesNotMatch(panelTs, /data-act="aiSettings"/);
+  assert.doesNotMatch(panelTs, /icon\('gear'\)\}AI设置/);
   assert.match(panelTs, /icon\('sparkle'\)\}AI整理/);
   assert.match(panelTs, /游梦鱼·长记忆·\$\{repoName\}/);
   assert.match(panelTs, /id="q" type="text"/);

@@ -28,27 +28,27 @@
 
 ## 近期动态画像
 
-- **插件目录搬迁与 manifest glob**（决策·P4）: 插件目录搬迁后必须同步应用层 manifest 的静态 glob；Vite 对空目录 glob 不报错，可能导致插件静默消失。建议用 glob→…
-- **写盘 CLI 的 data-root 校验**（决策·P4）: 新增会写盘的 CLI，必须先通过 lib/data-root-guard.mjs 验证 data-root，并防止测试目录误写；超期判断依据 e…
-- **JS 跨行段落解析与测试**（决策·P4）: JS 正则没有 \Z 锚点（\Z 是字面量 Z）；跨行段落解析使用 indexOf/索引切片法。修改库函数时，同步推演并更新测试断言。
-- **用户开发偏好**（偏好·P4）: 偏好最小改动、省 token、不破坏已有功能；喜欢使用 TypeScript。
+- **权限目录与 capability 命名排障**（教训·P4）: 权限目录以 capabilities.list() 返回的 id 为准；菜单 capability 必须与后端登记同名。排障先检查 /api/a…
+- **重复构建与安全清理约定**（决策·P4）: 重复构建后必须二次验证；宿主 safe-delete 钩子会代理文件删除，生成目录应使用同盘 rename，并关闭 Vite emptyOutD…
+- **工作室树脚本切换时 flush 模板写入**（决策·P4）: 复用工作室树或切换脚本时，模板 fs.write 需包一层 flush，否则树盖层的改动保存后仍可能是旧脚本。
+- **Monaco 补全 provider 幂等注册**（决策·P4）: Monaco 是进程级单例，补全 provider 重复注册会叠加；新页面应复用 registerLanguages 的幂等实现，避免自行挂 p…
 
 ## 长期记忆条目
 
 检索索引（无正文。缺规则时用 memory_search，再按 id 用 memory_get）：
 
+- `90af6b510b41` **插件目录搬迁与 manifest glob**（P4）
+- `e7db10e50e9d` **写盘 CLI 的 data-root 校验**（P4）
+- `4e4bc203f16f` **JS 跨行段落解析与测试**（P4）
+- `c0aa41791df4` **用户开发偏好**（P4）
 - `ca0279a6031b` **记忆文件维护偏好**（P4）
-- `d9bf416873f5` **深度反刍：Invalid User API Key**（P3）
 - `7c411bd893bd` **本仓代码风格**（P4）
 - `896b43c07825` **记忆面板的 列表有问题 自行测试确保所有交互正常AI立即整理记忆的按钮 重新设…**（P4）
-- `db2959631729` **重复构建必须验二次-宿主safe-delete钩子会代理fs删除-生成目录改用同**（P4）
-- `1519c171701d` **复用工作室树-脚本切换时-模板-fs-write-要包一层-flush-否则树盖**（P4）
-- `bab5b7924824` **monaco-是进程级单例-补全-provider-重复注册会叠加-新页面要复用**（P4）
-- `34eaebd1911b` **权限目录只认 capabilities.list() 的 id；菜单 capability 与后端登记必须同名，排障先…**（P4）
-- `6b13222366f4` **复用工作室树/脚本切换时，模板 fs.write 要包一层 flush，否则树盖层里的改动保存时仍是旧脚本。**（P4）
-- `192284cee7a7` **重复构建须二次验证与 safe-delete 代理**（P4）
-- `356bd45a98f7` **工作室树/脚本切换时的 fs.write flush**（P4）
-- `00491afb580d` **Monaco provider 重复注册问题**（P4）
+- `56efb476e86b` **code-patrol巡检记录**（P4）
+- `e48815b7e9ae` **失败：database is locked**（P4）
+- `172354428d1f` **失败：Network request failed**（P4）
+- `a3e708ebcf8f` **失败：Invalid User API Key**（P4）
+- `befc877d9214` **请按 unknown 的失败模式补回归用例并修正根因**（P4）
 
 <!-- aimemory:end -->
 

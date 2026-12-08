@@ -7,7 +7,7 @@
   ],
   "importance": 4,
   "createdAt": "2026-11-24T10:12:12.401Z",
-  "updatedAt": "2026-11-25T03:02:36.074Z",
+  "updatedAt": "2026-12-08T06:21:56.092Z",
   "source": ".youmengyu/memory/semantic/lessons.md",
   "uses": 0,
   "pinned": false,
@@ -22,7 +22,7 @@
     "片段": "2026-11-23T11:43:25.371Z [learn, codebuddy]",
     "宿主": "learn, codebuddy"
   },
-  "archived": false,
+  "archived": true,
   "isLatest": false,
   "relations": [],
   "versions": [

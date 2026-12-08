@@ -1,0 +1,26 @@
+{
+  "id": "d530c16c510b",
+  "title": "重复构建与安全清理约定",
+  "content": "重复构建后必须二次验证；宿主 safe-delete 钩子会代理文件删除，生成目录应使用同盘 rename，并关闭 Vite emptyOutDir。",
+  "tags": [
+    "decision"
+  ],
+  "importance": 4,
+  "createdAt": "2026-12-08T06:23:17.783Z",
+  "updatedAt": "2026-12-08T06:23:17.783Z",
+  "source": "ai:consolidate",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "重复构建后必须二次验证；",
+    "宿主 safe-delete 钩子会代理文件删除，生成目录应使用同盘 rename，并关闭 Vite emptyOutDir。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "mergedFrom": "192284cee7a7,dc512333ce35,db2959631729"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

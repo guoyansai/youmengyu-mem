@@ -7,9 +7,10 @@
   ],
   "importance": 4,
   "createdAt": "2026-11-24T11:42:06.656Z",
-  "updatedAt": "2026-11-24T11:42:06.656Z",
+  "updatedAt": "2026-12-08T06:21:56.098Z",
   "source": "ai:consolidate",
   "uses": 0,
+  "pinned": false,
   "space": "default",
   "facts": [
     "在复用工作室树/脚本切换时，模板 fs.write 要包一层 flush，否则树盖层的改动保存仍为旧脚本。"
@@ -18,8 +19,8 @@
     "by": "ai-organizer",
     "mergedFrom": "6b13222366f4,1519c171701d"
   },
-  "archived": false,
-  "isLatest": true,
+  "archived": true,
+  "isLatest": false,
   "relations": [],
   "versions": []
 }

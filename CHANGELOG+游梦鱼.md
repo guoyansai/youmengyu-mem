@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+### 2026-12-08 09:00 · v0.20.0
+
 ### 2026-12-01 19:00 · v0.19.0
 
 - AI：@c:\Users\WEB\.cursor\projects\d-Web-aicodingmem\terminals\1.txt:56-60

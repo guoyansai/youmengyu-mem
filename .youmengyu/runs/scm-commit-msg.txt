@@ -37,3 +37,7 @@ fix: 合并只差时间戳的深度反刍，避免记忆列表重复
 perf: 常驻短规则加按需检索，降低开工 token
 
 AGENTS.md 不再塞入最多 60 条正文。最高优先短句受 1600 字预算约束，雷同条合并，其余只留 id 索引。Agent 按 ReAct 先用常驻规则，缺了再调用只读 MCP memory_search / memory_get。检索串按条目缓存，整理模型的参照从 60 条降到 24 条。
+
+feat: Agent 编程结束后自动递增写入 Git 提交说明
+
+Agent 对话有新内容落定（回合结束或安静 45 秒）就自动整理当前改动的提交说明，递增追加到源代码管理提交框和草稿文件，已有内容含手写不覆盖，无未提交改动时跳过。起草逻辑收进 twin-loop 的 writeCommitDraft 供手动命令与自动触发共用，新开关 aimemory.autoCommitDraft 默认开启。

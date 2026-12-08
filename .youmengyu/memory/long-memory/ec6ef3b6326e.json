@@ -7,7 +7,7 @@
   ],
   "importance": 4,
   "createdAt": "2026-11-24T07:52:29.939Z",
-  "updatedAt": "2026-11-25T03:02:36.090Z",
+  "updatedAt": "2026-12-08T01:55:39.830Z",
   "source": ".youmengyu/memory/semantic/test-pitfalls.md",
   "uses": 0,
   "pinned": false,
@@ -22,7 +22,7 @@
     "来源": "游梦鱼数字人",
     "文件": ".youmengyu/memory/semantic/test-pitfalls.md"
   },
-  "archived": false,
+  "archived": true,
   "isLatest": false,
   "relations": [],
   "versions": [

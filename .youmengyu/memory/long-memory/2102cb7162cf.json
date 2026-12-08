@@ -7,9 +7,10 @@
   ],
   "importance": 4,
   "createdAt": "2026-11-30T06:55:40.471Z",
-  "updatedAt": "2026-11-30T06:55:40.471Z",
+  "updatedAt": "2026-12-08T01:15:32.217Z",
   "source": "ai:consolidate",
   "uses": 0,
+  "pinned": false,
   "space": "default",
   "facts": [
     "偏好最小改动、省 token、不破坏已有功能；",
@@ -19,8 +20,8 @@
     "by": "ai-organizer",
     "mergedFrom": "6945090f900e,6bd0078daf24,6f7ef0286b35"
   },
-  "archived": false,
-  "isLatest": true,
+  "archived": true,
+  "isLatest": false,
   "relations": [],
   "versions": []
 }

@@ -28,6 +28,7 @@ const {
   fitContext,
   estimateTokens,
   clipTokens,
+  workspaceStateKey,
 } = await import(coreUrl);
 
 const readSrc = (f) => fs.readFileSync(path.join(repoRoot, f), 'utf8');
@@ -162,6 +163,25 @@ test('organize: 关键约定在位（保护条目 / maxAutoEntries / JSON 提取
   assert.ok(src.includes('maxAutoEntries'), '每轮上限要生效');
   assert.ok(src.includes('importance >= 5') && src.includes('归档'), '归档建议要跳过保护条目');
   assert.ok(src.includes('parseJsonArray') && src.includes('parseJsonObject'), 'AI 产出走宽松 JSON 解析');
+});
+
+test('workspaceStateKey: 多仓库窗口的 seen 进度必须隔离，否则互相空转烧免费额度', () => {
+  const a = 'd:/web/repo-a';
+  const b = 'd:/web/repo-b';
+  const base = 'aimemory.ai.seenHead';
+  assert.notEqual(workspaceStateKey(base, a), workspaceStateKey(base, b), '不同仓库必须不同键');
+  assert.notEqual(workspaceStateKey(base, a), base, '有工作区时不能退回全局键');
+  assert.equal(workspaceStateKey(base, undefined), base, '无工作区退回原键');
+  assert.equal(workspaceStateKey('k', 'd:\\web\\repo-a'), workspaceStateKey('k', 'd:/web/repo-a'), '斜杠方向不影响同仓库识别');
+  assert.equal(workspaceStateKey('k', 'D:/WEB/REPO-A'), workspaceStateKey('k', 'd:/web/repo-a'), '大小写不影响同仓库识别');
+});
+
+test('organize: seen 进度键按工作区隔离（静态校验）', () => {
+  const src = readSrc('src/ai/organize.ts');
+  assert.match(src, /workspaceStateKey\(SEEN_HEAD_KEY, root\)/);
+  assert.match(src, /workspaceStateKey\(SEEN_HASH_KEY, this\.store\.workspaceRoot\)/);
+  assert.doesNotMatch(src, /globalState\.get<string>\(SEEN_HEAD_KEY/);
+  assert.doesNotMatch(src, /globalState\.get<Record<string, string>>\(SEEN_HASH_KEY/);
 });
 
 // ---------- 设置页前端协议静态校验（设置页已并入记忆面板标签页，不再有独立 settings.js） ----------

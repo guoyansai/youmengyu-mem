@@ -123,6 +123,11 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
   const aiEngine = new AiEngine(context, (line) => out.appendLine(line));
   // 记忆自动引擎：AI 主动记录（git 提交 + AI 聊天捕获）与定期整理，降低辅助 Agent token 用量
   const organizer = new MemoryOrganizer(aiEngine, store, context, (line) => out.appendLine(line));
+  // 免费源 429 / quota 报错翻成人话，避免整段 JSON 糊在提示里
+  const quotaHint = (err?: string) =>
+    err && /429|insufficient_quota|quota/i.test(err)
+      ? '（免费源额度已用尽：等 1 分钟重试，或到 AI 设置里换免费源 / 通路）'
+      : '';
   const aiSettings = new AiSettingsController({ engine: aiEngine, organizer }, context);
   panel.attachAi(aiSettings);
   panel.bindExtra({
@@ -131,7 +136,7 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
       const cons = await organizer.consolidate();
       const parts = [rec.detail, cons.detail].filter((d) => d && d !== '没有新来源');
       const err = rec.error || cons.error;
-      return `AI 记录与整理完成${parts.length ? ` — ${parts.join('；')}` : ''}${err ? `（错误: ${err}）` : ''}`;
+      return `AI 记录与整理完成${parts.length ? ` — ${parts.join('；')}` : ''}${err ? `（错误: ${err}）${quotaHint(err)}` : ''}`;
     },
   });
   organizer.start();
@@ -148,7 +153,7 @@ function activateImpl(context: vscode.ExtensionContext, out: vscode.OutputChanne
     const cons = await organizer.consolidate();
     const parts = [rec.detail, cons.detail].filter((d) => d && d !== '没有新来源');
     const err = rec.error || cons.error;
-    panel.note(`AI 记录与整理完成${parts.length ? ` — ${parts.join('；')}` : ''}${err ? `（错误: ${err}）` : ''}`, err ? 'warn' : undefined);
+    panel.note(`AI 记录与整理完成${parts.length ? ` — ${parts.join('；')}` : ''}${err ? `（错误: ${err}）${quotaHint(err)}` : ''}`, err ? 'warn' : undefined);
     panel.refresh();
   });
   reg('aimemory.ai.capture', () => {

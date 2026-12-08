@@ -1,16 +1,12 @@
 {
-  "title": "优化：RAG + MCP + ReAct 降低注入 token",
-  "summary": "优化：常驻画像按字符预算写入 AGENTS.md，雷同条合并，其余只留检索索引；只读 MCP memory_search / memory_get 按需取回。",
-  "type": "优化",
+  "title": "新功能：Agent 编程结束后自动递增写入 Git 提交说明",
+  "summary": "新功能：Agent 对话段落新落盘并结束（sessionEnded）后，自动整理 Git 提交说明，递增追加写入源代码管理提交框与 .youmengyu/runs/scm-commit-msg.txt（已有内容不覆盖，无未提交改动跳过）；新开关 aimemory.autoCommitDraft 默认开启。",
+  "type": "新功能",
   "files": [
-    "src/rag-react.ts",
-    "src/mcp-server.ts",
-    "src/mcp-config.ts",
-    "src/rank.ts",
-    "src/inject.ts",
-    "src/extension.ts",
-    "src/store.ts",
-    ".youmengyu/test/unit/rag-react.test.mjs"
+    "src/twin-loop.ts",
+    "src/agent-loop.ts",
+    "package.json",
+    ".youmengyu/test/unit/twin-local.test.mjs"
   ],
-  "testCommand": "node --test .youmengyu/test/unit/rag-react.test.mjs"
+  "testCommand": "node --test .youmengyu/test/unit/twin-local.test.mjs"
 }

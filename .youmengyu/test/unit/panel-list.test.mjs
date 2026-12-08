@@ -71,7 +71,10 @@ test('AI 整理按钮与刷新不是同一套外形', () => {
   assert.equal(organize.title, 'AI 立即整理记忆');
   assert.match(panelTs, /class="btn ai-organize"/);
   assert.match(panelTs, /data-act="aiOrganize"/);
-  assert.match(panelTs, /icon\('sparkle'\)\}AI 立即整理记忆/);
+  // 2026-12 合并顶部按钮：AI 整理只在工具条出现一次，···菜单不再重复
+  const popSlice = panelTs.slice(panelTs.indexOf('id="menupop"'), panelTs.indexOf('</div>\n        </div>'));
+  assert.doesNotMatch(popSlice, /data-act="aiOrganize"/);
+  assert.doesNotMatch(popSlice, /data-act="import"|data-act="export"|data-act="search"/);
   assert.match(panelTs, /data-act="aiSettings"/);
   assert.match(panelTs, /icon\('gear'\)\}AI设置/);
   assert.match(panelTs, /icon\('sparkle'\)\}AI整理/);

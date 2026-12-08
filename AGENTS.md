@@ -28,27 +28,27 @@
 
 ## 近期动态画像
 
-- **user-preferences**（偏好·P4）: # user-preferences ## 2026-09-09T07:24:57.053Z 主人偏好：最小改动原则、省 token、不破坏已有…
-- **pref**（偏好·P4）: # pref ## 2026-09-09T07:34:37.824Z [lang] 喜欢 TypeScript
-- **用户偏好**（偏好·P4）: 偏好最小改动、省 token、不破坏已有功能；偏好使用 TypeScript。
-- **记忆文件维护偏好**（偏好·P4）: 记忆文件应以有用为先，避免重复和过多文件；减少频繁变更，不要一次更新太多文件，并确保记忆准确。
+- **插件目录搬迁与 manifest glob**（决策·P4）: 插件目录搬迁后必须同步应用层 manifest 的静态 glob；Vite 对空目录 glob 不报错，可能导致插件静默消失。建议用 glob→…
+- **写盘 CLI 的 data-root 校验**（决策·P4）: 新增会写盘的 CLI，必须先通过 lib/data-root-guard.mjs 验证 data-root，并防止测试目录误写；超期判断依据 e…
+- **JS 跨行段落解析与测试**（决策·P4）: JS 正则没有 \Z 锚点（\Z 是字面量 Z）；跨行段落解析使用 indexOf/索引切片法。修改库函数时，同步推演并更新测试断言。
+- **用户开发偏好**（偏好·P4）: 偏好最小改动、省 token、不破坏已有功能；喜欢使用 TypeScript。
 
 ## 长期记忆条目
 
 检索索引（无正文。缺规则时用 memory_search，再按 id 用 memory_get）：
 
+- `ca0279a6031b` **记忆文件维护偏好**（P4）
 - `d9bf416873f5` **深度反刍：Invalid User API Key**（P3）
-- `813060bb240d` **插件已经在本仓库里接住的，是数字人「陪你写代码」这一层： - 记住当前 Age…**（P3）
 - `7c411bd893bd` **本仓代码风格**（P4）
 - `896b43c07825` **记忆面板的 列表有问题 自行测试确保所有交互正常AI立即整理记忆的按钮 重新设…**（P4）
 - `db2959631729` **重复构建必须验二次-宿主safe-delete钩子会代理fs删除-生成目录改用同**（P4）
-- `bad6fda7155c` **新增会写盘的-cli-一律先经-lib-data-root-guard-mjs-**（P4）
-- `752e6ae7c52d` **插件目录搬家后必须同步应用层-manifest-的静态-glob-vite-对空**（P4）
 - `1519c171701d` **复用工作室树-脚本切换时-模板-fs-write-要包一层-flush-否则树盖**（P4）
 - `bab5b7924824` **monaco-是进程级单例-补全-provider-重复注册会叠加-新页面要复用**（P4）
-- `1de845bd7239` **js-正则没有-z-锚-是字面量-z-跨行段落解析用-indexof-索引切片法**（P4）
-- `ec6ef3b6326e` **test-pitfalls**（P4）
 - `34eaebd1911b` **权限目录只认 capabilities.list() 的 id；菜单 capability 与后端登记必须同名，排障先…**（P4）
+- `6b13222366f4` **复用工作室树/脚本切换时，模板 fs.write 要包一层 flush，否则树盖层里的改动保存时仍是旧脚本。**（P4）
+- `192284cee7a7` **重复构建须二次验证与 safe-delete 代理**（P4）
+- `356bd45a98f7` **工作室树/脚本切换时的 fs.write flush**（P4）
+- `00491afb580d` **Monaco provider 重复注册问题**（P4）
 
 <!-- aimemory:end -->
 

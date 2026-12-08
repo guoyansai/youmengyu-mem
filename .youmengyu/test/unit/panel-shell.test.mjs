@@ -59,3 +59,18 @@ test('首屏变轻，脚本读失败时页面仍能说明原因', () => {
   assert.match(panel, /localResourceRoots: \[this\.context\.extensionUri\]/);
   assert.match(panel, /filteredEntries/);
 });
+
+test('顶部工具条按钮只留一份：AI整理在工具条，···菜单不重复导航与搜索', () => {
+  const panel = read('src/panel.ts');
+  const pop = panel.slice(panel.indexOf('id="menupop"'), panel.indexOf('</div>\n        </div>'));
+  // AI 整理只在工具条出现一次；菜单里不再有重复项和纯导航项
+  assert.match(panel, /data-act="aiOrganize"[\s\S]*?AI整理/);
+  assert.doesNotMatch(pop, /data-act="aiOrganize"/);
+  assert.doesNotMatch(pop, /data-act="import"|data-act="export"|data-act="search"/);
+  for (const act of ['scan', 'inject', 'copyAll', 'refresh']) {
+    assert.match(pop, new RegExp(`data-act="${act}"`));
+  }
+  // 白名单同步收窄，死键不再放行
+  const whitelist = panel.slice(panel.indexOf('ACTION_COMMANDS'), panel.indexOf('};', panel.indexOf('ACTION_COMMANDS')));
+  assert.doesNotMatch(whitelist, /git:|search:|import:|export:/);
+});

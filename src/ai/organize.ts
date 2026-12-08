@@ -12,7 +12,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import type { MemoryStore } from '../store';
 import { MEMORY_TAGS } from '../types';
-import { estimateTokens, type ChatTurn } from './core';
+import { estimateTokens, workspaceStateKey, type ChatTurn } from './core';
 import type { AiEngine } from './engine';
 
 const SEEN_HEAD_KEY = 'aimemory.ai.seenHead';
@@ -118,19 +118,21 @@ export class MemoryOrganizer {
   }
 
   // ---------- 来源捕获 ----------
-  /** git 最新提交，变化时入队。 */
+  /** git 最新提交，变化时入队。进度按工作区隔离：同一宿主开多个仓库互不干扰。 */
   async checkGit(): Promise<void> {
     if (!this.engine.prefs.autoRecord || !this.store.workspaceRoot) return;
-    const head = await gitHead(this.store.workspaceRoot);
+    const root = this.store.workspaceRoot;
+    const head = await gitHead(root);
     if (!head) return;
-    const seen = this.context.globalState.get<string>(SEEN_HEAD_KEY, '');
+    const headKey = workspaceStateKey(SEEN_HEAD_KEY, root);
+    const seen = this.context.globalState.get<string>(headKey, '');
     if (!seen) {
       // 首次只记录基线，不回溯历史提交（历史用 aimemory.git.lessons 手动提炼）
-      await this.context.globalState.update(SEEN_HEAD_KEY, head);
+      await this.context.globalState.update(headKey, head);
       return;
     }
     if (head === seen) return;
-    await this.context.globalState.update(SEEN_HEAD_KEY, head);
+    await this.context.globalState.update(headKey, head);
     this.enqueue({ kind: 'git', path: `${seen}..${head}` });
   }
 
@@ -243,10 +245,11 @@ export class MemoryOrganizer {
         if (!raw.trim()) return '';
         const hash = crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16);
         const rel = this.store.workspaceRoot ? path.relative(this.store.workspaceRoot, src.path).replace(/\\/g, '/') : path.basename(src.path);
-        const seenMap = this.context.globalState.get<Record<string, string>>(SEEN_HASH_KEY, {});
+        const hashKey = workspaceStateKey(SEEN_HASH_KEY, this.store.workspaceRoot);
+        const seenMap = this.context.globalState.get<Record<string, string>>(hashKey, {});
         if (seenMap[rel] === hash) return '';
         seenMap[rel] = hash;
-        await this.context.globalState.update(SEEN_HASH_KEY, seenMap);
+        await this.context.globalState.update(hashKey, seenMap);
         return `【${rel}】\n${raw}`;
       }
     } catch (err) {

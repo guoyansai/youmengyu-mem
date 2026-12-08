@@ -25,6 +25,7 @@ import {
 import { generateInject } from './inject';
 import type { MemoryStore } from './store';
 import { DEFAULT_STORAGE_DIR } from './store';
+import { writeCommitDraft } from './twin-loop';
 
 const BATCH = 2;
 const POLL_MS = 20_000;
@@ -80,6 +81,8 @@ export function startAgentMemory(
       let changed = 0;
       let budget = LEARN_WRITE_BUDGET;
       let cursorDirty = false;
+      // 有对话段落新落盘并结束 → 编程告一段落，自动整理提交说明递增写入 Changes 框
+      let sessionEnded = false;
       for (const file of batch) {
         if (budget <= 0) break;
         try {
@@ -125,11 +128,15 @@ export function startAgentMemory(
             ? { size: prev.size, mtimeMs: prev.mtimeMs, sessionWritten, ruleKeys: ruleKeys.slice(-40) }
             : { size: file.size, mtimeMs: file.mtimeMs, sessionWritten: true, ruleKeys: ruleKeys.slice(-40) };
           cursorDirty = true;
+          if (!hold && prev.size !== file.size) sessionEnded = true;
         } catch (err) {
           out?.(`[agent] 读取对话失败 ${file.sessionId}: ${String(err)}`);
         }
       }
       if (cursorDirty) writeCursors(cursorPath(store), cursors);
+      if (sessionEnded && vscode.workspace.getConfiguration('aimemory').get<boolean>('autoCommitDraft', true)) {
+        void writeCommitDraft(root, { out });
+      }
       if (changed > 0) {
         lastMutate = Date.now();
         if (vscode.workspace.getConfiguration('aimemory').get<boolean>('autoInject', true)) {

@@ -52,6 +52,19 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk + (s.length - cjk) / 4);
 }
 
+/**
+ * globalState 是同一宿主全部窗口共用的，按仓库记进度（seenHead / seenHashes）必须带上工作区指纹，
+ * 否则多仓库窗口互相把对方的 HEAD 当成新提交，每分钟空转一轮 AI 调用，把免费额度烧光。
+ * root 为空时退回原键（无工作区时本来就不该写进度）。
+ */
+export function workspaceStateKey(base: string, root: string | undefined): string {
+  if (!root) return base;
+  let h = 0;
+  const norm = String(root).replace(/\\/g, '/').toLowerCase();
+  for (let i = 0; i < norm.length; i += 1) h = (h * 31 + norm.charCodeAt(i)) >>> 0;
+  return `${base}:${h.toString(36)}`.slice(0, 120);
+}
+
 /** 裁到预算以内，宁短勿超。 */
 export function clipTokens(text: string, budget: number): string {
   if (budget <= 0) return '';

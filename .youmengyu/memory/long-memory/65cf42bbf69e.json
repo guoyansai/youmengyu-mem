@@ -7,7 +7,7 @@
   ],
   "importance": 3,
   "createdAt": "2026-11-24T07:52:29.894Z",
-  "updatedAt": "2026-11-25T03:02:36.064Z",
+  "updatedAt": "2026-12-08T01:15:32.229Z",
   "source": ".youmengyu/memory/semantic/js-regex-and-budget-invariants.md",
   "uses": 0,
   "pinned": false,
@@ -23,7 +23,7 @@
     "来源": "游梦鱼数字人",
     "文件": ".youmengyu/memory/semantic/js-regex-and-budget-invariants.md"
   },
-  "archived": false,
+  "archived": true,
   "isLatest": false,
   "relations": [],
   "versions": [

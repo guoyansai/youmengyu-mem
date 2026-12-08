@@ -1,0 +1,26 @@
+{
+  "id": "c0aa41791df4",
+  "title": "用户开发偏好",
+  "content": "偏好最小改动、省 token、不破坏已有功能；喜欢使用 TypeScript。",
+  "tags": [
+    "preference"
+  ],
+  "importance": 4,
+  "createdAt": "2026-12-08T01:15:32.214Z",
+  "updatedAt": "2026-12-08T01:15:32.214Z",
+  "source": "ai:consolidate",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "偏好最小改动、省 token、不破坏已有功能；",
+    "喜欢使用 TypeScript。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "mergedFrom": "2102cb7162cf,6bd0078daf24,6f7ef0286b35"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

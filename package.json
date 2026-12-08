@@ -2,7 +2,7 @@
   "name": "youmengyu-mem",
   "displayName": "游梦鱼·长记忆 (AI Memory for Git Repos)",
   "description": "给每个 Git 仓库一份可长期积累、可注入 AI 编程助手的本地长记忆。安装后记住对话、抽出规则、把短记忆写进 AGENTS.md，对照代码风格并起草提交说明，减少重复交代和 token。",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "publisher": "youmengyu-mem",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -256,6 +256,11 @@
           "type": "boolean",
           "default": true,
           "description": "安装后自动记住当前工作区 Agent 的全部对话：对话留档可检索，其中的规则、约定和教训写入长记忆，重复出现则提高重要性。关闭则不再监听对话"
+        },
+        "aimemory.autoCommitDraft": {
+          "type": "boolean",
+          "default": true,
+          "description": "每次 Agent 编程对话结束后自动整理 Git 提交说明，递增追加写入源代码管理的提交框（已有内容含手写不覆盖，无未提交改动时跳过）。关闭则仅手动执行「起草提交说明」命令时写入"
         },
         "aimemory.localTwin": {
           "type": "boolean",

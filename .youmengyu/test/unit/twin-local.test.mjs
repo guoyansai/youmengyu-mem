@@ -124,3 +124,28 @@ test('插件接入本机一拍与提交说明，纯函数不依赖 vscode', () =
   assert.match(read('README.md'), /起草提交说明/);
   assert.match(read('src/twin-loop.ts'), /scm-commit-msg\.txt/);
 });
+
+test('Agent 对话结束后自动递增写入提交框，开关默认开启', () => {
+  const pkg = JSON.parse(read('package.json'));
+  const props = pkg.contributes.configuration.properties;
+  assert.equal(props['aimemory.autoCommitDraft'].default, true);
+  // 公共起草函数从 twin-loop 导出，agent-loop 在对话段落落定后调用
+  assert.match(read('src/twin-loop.ts'), /export async function writeCommitDraft/);
+  const loop = read('src/agent-loop.ts');
+  assert.match(loop, /import \{ writeCommitDraft \} from '\.\/twin-loop'/);
+  assert.match(loop, /sessionEnded/);
+  assert.match(loop, /autoCommitDraft/);
+  // 无未提交改动时跳过，不写框
+  assert.match(read('src/twin-loop.ts'), /没有未提交的改动/);
+});
+
+test('提交框写入必须验证回读，宿主重置/瞬态层（Trae）有兜底', () => {
+  const src = read('src/twin-loop.ts');
+  // 写入后回读验证，普通 value 不生效再试宿主的 setValueWithTransient，最后延时补写
+  assert.match(src, /applyInputBox/);
+  assert.match(src, /setValueWithTransient/);
+  assert.match(src, /提交框写入未生效（改走草稿文件）|提交框写入\$\{applied/);
+  // git 扩展仓库枚举未就绪时轮询等待，不一把失败就放弃
+  assert.match(src, /git 提交框未就绪/);
+  assert.match(src, /for \(let round = 0; round < 3/);
+});

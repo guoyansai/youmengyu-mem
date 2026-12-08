@@ -27,7 +27,7 @@ export function startTwinRuntime(
   store: MemoryStore,
   out?: (line: string) => void,
   notify?: (text: string) => void
-): { stop: () => void; beatNow: () => Promise<void>; rebind: () => Promise<void>; draftCommit: () => Promise<void> } {
+): { stop: () => void; beatNow: () => Promise<void>; rebind: () => Promise<void>; draftCommit: () => Promise<string> } {
   let timer: ReturnType<typeof setInterval> | undefined;
   let starter: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
@@ -109,27 +109,13 @@ export function startTwinRuntime(
     }
   };
 
-  const draftCommit = async () => {
+  const draftCommit = () => {
     const root = store.workspaceRoot;
     if (!root || !store.ready) {
       notify?.('请先打开一个工作区');
-      return;
+      return Promise.resolve('');
     }
-    const porcelain = await git(root, ['status', '--porcelain']);
-    const draft = draftCommitMessage(parseGitStatus(porcelain));
-    const file = path.join(root, '.youmengyu', 'runs', 'scm-commit-msg.txt');
-    const box = await gitInputBox(root);
-    const base = (box?.value ?? '').trim().length >= readText(file).trim().length ? box?.value ?? '' : readText(file);
-    const merged = mergeCommitDraft(base, draft);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, merged, 'utf8');
-    if (box) box.value = merged;
-    notify?.(
-      box
-        ? '提交说明已写入 Changes 框，请按本次原因改一句再提交'
-        : '提交说明已写入 .youmengyu/runs/scm-commit-msg.txt'
-    );
-    out?.('[twin] 已起草提交说明');
+    return writeCommitDraft(root, { notify, out });
   };
 
   starter = setTimeout(() => void beat(false), START_DELAY_MS);
@@ -146,6 +132,83 @@ export function startTwinRuntime(
     rebind: () => beat(false),
     draftCommit,
   };
+}
+
+/**
+ * 整理当前改动的提交说明，递增合并写入 Git 提交框和草稿文件，不执行提交。
+ * 已有说明（含主人手写）保留，新说明追加；无未提交改动时跳过。返回写入的完整文本，跳过时为空串。
+ */
+export async function writeCommitDraft(
+  root: string,
+  io?: { notify?: (text: string) => void; out?: (line: string) => void }
+): Promise<string> {
+  const porcelain = await git(root, ['status', '--porcelain']);
+  if (!porcelain.trim()) {
+    io?.notify?.('工作区没有未提交的改动，跳过提交说明');
+    return '';
+  }
+  const draft = draftCommitMessage(parseGitStatus(porcelain));
+  const file = path.join(root, '.youmengyu', 'runs', 'scm-commit-msg.txt');
+  const box = await gitInputBox(root, io?.out);
+  const base = (box?.value ?? '').trim().length >= readText(file).trim().length ? box?.value ?? '' : readText(file);
+  const merged = mergeCommitDraft(base, draft);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, merged, 'utf8');
+  // 宿主（如 Trae）会在仓库状态刷新时把提交框重置回模板，AI 生成流程还带瞬态层。
+  // 所以写完必须回读验证：失败先重试，再走宿主的 setValueWithTransient 通道，最后延时补写一次。
+  let applied = false;
+  if (box) {
+    applied = await applyInputBox(box, merged, io?.out);
+    if (!applied) {
+      await delay(2500);
+      applied = await applyInputBox(box, merged, io?.out);
+    }
+    io?.out?.(`[twin] 提交框写入${applied ? '成功' : '未生效（改走草稿文件）'}`);
+  }
+  io?.notify?.(
+    applied
+      ? '提交说明已写入 Changes 框，请按本次原因改一句再提交'
+      : box
+        ? '提交说明已写入草稿文件（提交框被宿主占用），需要时从 .youmengyu/runs/scm-commit-msg.txt 复制'
+        : '提交说明已写入 .youmengyu/runs/scm-commit-msg.txt'
+  );
+  io?.out?.('[twin] 已起草提交说明');
+  return merged;
+}
+
+/** 写入提交框并回读验证；普通 value 不生效时尝试宿主扩展的 setValueWithTransient（Trae AI 提交同款通道）。 */
+async function applyInputBox(
+  box: { value: string },
+  text: string,
+  out?: (line: string) => void
+): Promise<boolean> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      box.value = text;
+    } catch (err) {
+      out?.(`[twin] 提交框 value 写入失败: ${String(err)}`);
+    }
+    await delay(300);
+    if ((box.value ?? '').trim() === text.trim()) return true;
+    const anyBox = box as { setValueWithTransient?: (v: string, flag: boolean) => void };
+    if (typeof anyBox.setValueWithTransient === 'function') {
+      try {
+        anyBox.setValueWithTransient(text, true);
+        await delay(300);
+        if ((box.value ?? '').trim() === text.trim()) {
+          out?.('[twin] 经 setValueWithTransient 通道写入');
+          return true;
+        }
+      } catch (err) {
+        out?.(`[twin] setValueWithTransient 写入失败: ${String(err)}`);
+      }
+    }
+  }
+  return false;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
 }
 
 function retireIds(archiveIds: string[], store: MemoryStore): string[] {
@@ -264,18 +327,28 @@ function git(root: string, args: string[]): Promise<string> {
   });
 }
 
-async function gitInputBox(root: string): Promise<{ value: string } | undefined> {
-  try {
-    const ext = vscode.extensions.getExtension('vscode.git');
-    if (ext && !ext.isActive) await ext.activate();
-    const api = ext?.exports?.getAPI?.(1) as
-      | { repositories?: { rootUri?: { fsPath?: string }; inputBox?: { value: string } }[] }
-      | undefined;
-    const repos = api?.repositories ?? [];
-    const repo =
-      repos.find((r) => r.rootUri?.fsPath && path.resolve(r.rootUri.fsPath) === path.resolve(root)) ?? repos[0];
-    return repo?.inputBox;
-  } catch {
-    return undefined;
+async function gitInputBox(root: string, out?: (line: string) => void): Promise<{ value: string } | undefined> {
+  const want = path.resolve(root);
+  // git 扩展激活和仓库枚举都可能晚于首次调用，最多等 3 轮
+  for (let round = 0; round < 3; round += 1) {
+    try {
+      const ext = vscode.extensions.getExtension('vscode.git');
+      if (ext && !ext.isActive) await ext.activate();
+      const api = ext?.exports?.getAPI?.(1) as
+        | { repositories?: { rootUri?: { fsPath?: string }; inputBox?: { value: string } }[] }
+        | undefined;
+      const repos = api?.repositories ?? [];
+      const repo =
+        repos.find((r) => r.rootUri?.fsPath && path.resolve(r.rootUri.fsPath) === want) ?? repos[0];
+      if (repo?.inputBox && typeof repo.inputBox.value === 'string') {
+        if (round) out?.(`[twin] 第 ${round + 1} 轮才拿到 git 提交框`);
+        return repo.inputBox;
+      }
+      out?.(`[twin] git 提交框未就绪（repos=${repos.length}）`);
+    } catch (err) {
+      out?.(`[twin] git API 读取失败: ${String(err)}`);
+    }
+    await delay(1500);
   }
+  return undefined;
 }

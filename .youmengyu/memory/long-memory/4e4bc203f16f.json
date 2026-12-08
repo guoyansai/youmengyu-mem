@@ -1,0 +1,27 @@
+{
+  "id": "4e4bc203f16f",
+  "title": "JS 跨行段落解析与测试",
+  "content": "JS 正则没有 \\Z 锚点（\\Z 是字面量 Z）；跨行段落解析使用 indexOf/索引切片法。修改库函数时，同步推演并更新测试断言。",
+  "tags": [
+    "decision"
+  ],
+  "importance": 4,
+  "createdAt": "2026-12-08T01:15:32.222Z",
+  "updatedAt": "2026-12-08T01:15:32.222Z",
+  "source": "ai:consolidate",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "JS 正则没有 \\Z 锚点（\\Z 是字面量 Z）；",
+    "跨行段落解析使用 indexOf/索引切片法。",
+    "修改库函数时，同步推演并更新测试断言。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "mergedFrom": "de8cfe1191c7,1de845bd7239,65cf42bbf69e"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

@@ -7,7 +7,7 @@
   ],
   "importance": 4,
   "createdAt": "2026-11-24T07:52:29.943Z",
-  "updatedAt": "2026-12-03T02:38:50.251Z",
+  "updatedAt": "2026-12-08T01:15:32.219Z",
   "source": ".youmengyu/memory/semantic/user-preferences.md",
   "uses": 0,
   "pinned": false,
@@ -22,7 +22,7 @@
     "来源": "游梦鱼数字人",
     "文件": ".youmengyu/memory/semantic/user-preferences.md"
   },
-  "archived": false,
+  "archived": true,
   "isLatest": false,
   "relations": [],
   "versions": [

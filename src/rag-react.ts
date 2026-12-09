@@ -3,18 +3,22 @@
  * 常驻块只留最高优先短句（类似核心记忆）；其余只给 id 索引。
  * Agent 按 ReAct：先看常驻规则，缺了再 memory_search / memory_get，拿到就停。
  */
-import { similarity, tokenize, overlap } from './rank';
+import { bm25, hybridScore, similarity, tokenize, overlap } from './rank';
 
 /** 画像 + 动态正文的字符预算。超出的条目改走检索索引。 */
 export const RAG_RESIDENT_BUDGET = 1600;
 /** 检索索引最多条数，只含 id 与标题。 */
 export const RAG_INDEX_LIMIT = 12;
 /** 常驻画像单条正文上限。 */
-export const RAG_PROFILE_CLIP = 96;
+export const RAG_PROFILE_CLIP = 80;
 /** 动态画像单条正文上限。 */
-export const RAG_DYNAMIC_CLIP = 72;
+export const RAG_DYNAMIC_CLIP = 56;
 /** 动态画像最多条数。 */
-export const RAG_DYNAMIC_MAX = 4;
+export const RAG_DYNAMIC_MAX = 3;
+/** 按任务取上下文时的单次字符预算。 */
+export const RAG_CONTEXT_BUDGET = 900;
+/** 按任务取上下文时每段最多条数。 */
+export const RAG_CONTEXT_PER_SECTION = 3;
 /** 显式复制全部上下文时的单条上限，与注入短句一致。 */
 export const RAG_BODY_CLIP = 160;
 /** 检索结果单条正文上限。 */
@@ -23,12 +27,11 @@ export const RAG_SEARCH_CLIP = 180;
 export const RAG_GET_CLIP = 600;
 
 export const REACT_PROTOCOL = [
-  '## 执行协议（ReAct）',
+  '## 执行协议',
   '',
-  '下面只有常驻短规则。缺一条再检索，拿到就执行，不要把记忆原文写回对话。',
-  '1. 想：这一步要的约定是否已在「仓库画像」或「近期动态画像」？在就直接做。',
-  '2. 做：不在则调用 MCP 工具 memory_search（query 用任务关键词，limit≤5）。还缺正文再 memory_get 一条。没有 MCP 时，只打开检索索引中的一个 id 文件（`.youmengyu/memory/long-memory/<id>.json`），不要列目录。',
-  '3. 看：只用返回的短句继续工作。够用即停。',
+  '1. 常驻已够 → 直接做，不复述记忆。',
+  '2. 缺约定 → memory_context（带任务与改动文件）；没有它再用 memory_search，仍缺正文 memory_get 一条。',
+  '3. 没有 MCP 时只打开索引里的一个 id 文件，不要列目录。够用即停。',
 ].join('\n');
 
 export interface RagEntry {
@@ -41,7 +44,11 @@ export interface RagEntry {
   facts?: string[];
   updatedAt?: string;
   uses?: number;
+  /** 来源：file:line / commit hash / manual */
+  source?: string;
   metadata?: Record<string, string>;
+  /** 该记忆适用的文件或目录 glob，用于路径检索 */
+  paths?: string[];
   archived?: boolean;
   expiresAt?: string;
   deleted?: boolean;
@@ -206,40 +213,193 @@ export function layoutRag(sections: RagSections, budget = RAG_RESIDENT_BUDGET, i
   return { profile, dynamic, rest: [], index };
 }
 
+/** 索引主题桶：常驻长度不再随条目数线性增长 */
+const INDEX_TOPICS: { tag: string; label: string }[] = [
+  { tag: 'lesson', label: '教训' },
+  { tag: 'decision', label: '决策' },
+  { tag: 'workflow', label: '流程/发布' },
+  { tag: 'preference', label: '偏好' },
+  { tag: 'architecture', label: '架构' },
+  { tag: 'bug', label: 'Bug' },
+  { tag: 'fact', label: '事实' },
+  { tag: 'other', label: '其他' },
+];
+
+/**
+ * 检索索引按主题桶渲染：每桶只给条数与一个代表 id。
+ * 桶长度固定，条目再多也不拉长常驻块；其余条目靠 memory_search 取回。
+ */
 export function renderIndex(entries: RagEntry[]): string {
-  return entries
-    .map((e) => `- \`${e.id}\` ${e.pinned ? '⭐ ' : ''}**${e.title}**（P${e.importance || 0}）`)
-    .join('\n');
+  const groups = new Map<string, RagEntry[]>();
+  for (const topic of INDEX_TOPICS) groups.set(topic.tag, []);
+  for (const entry of entries) {
+    const tag = (entry.tags || []).find((t) => groups.has(t)) || 'other';
+    groups.get(tag)!.push(entry);
+  }
+  const lines: string[] = [];
+  for (const topic of INDEX_TOPICS) {
+    const list = groups.get(topic.tag) || [];
+    if (!list.length) continue;
+    const head = list[0];
+    lines.push(`- ${topic.label}（${list.length}）: \`${head.id}\` ${clipText(head.title, 22)}`);
+  }
+  return lines.join('\n');
 }
 
-/** 按任务关键词取少量记忆。空查询不扫全库。 */
-export function retrieve(entries: RagEntry[], query: string, limit = 3, now = Date.now()): RankedHit[] {
+/** 条目的路径线索：来源 file:line、元数据里的路径与显式 paths */
+function pathHaystack(entry: RagEntry): string {
+  const meta = entry.metadata || {};
+  const parts = [
+    entry.source,
+    ...(entry.paths || []),
+    meta.paths,
+    meta.path,
+    meta.file,
+    meta.module,
+  ];
+  return parts.filter(Boolean).join(' ').toLowerCase();
+}
+
+/** 统一排序：BM25 + 路径 + 标签 + 新鲜度 + 命中率，对话留档降权 */
+function rankEntries(entries: RagEntry[], query: string, limit: number, now: number): RankedHit[] {
   const q = String(query ?? '').trim().toLowerCase();
   if (!q) return [];
   const terms = q.split(/\s+/).filter((t) => t.length >= 2 || /[\u4e00-\u9fa5]/.test(t));
-  const qTokens = new Set(tokenize(q));
-  const cap = Math.min(5, Math.max(1, Math.round(limit) || 3));
-  const scored: RankedHit[] = [];
-  for (const entry of entries) {
-    if (!isLive(entry, now)) continue;
-    const hay = `${entry.title} ${entry.content} ${(entry.tags || []).join(' ')} ${(entry.facts || []).join(' ')}`.toLowerCase();
-    let score = 0;
-    let hit = false;
-    for (const term of terms) {
-      if (!hay.includes(term)) continue;
-      hit = true;
-      score += 4;
-      if (entry.title.toLowerCase().includes(term)) score += 3;
-    }
-    const sim = overlap(qTokens, new Set(tokenize(`${entry.title} ${entry.content} ${(entry.facts || []).join(' ')}`)));
-    if (sim > 0.12) hit = true;
-    score += sim * 12;
-    if (entry.pinned) score += 5;
-    score += entry.importance || 0;
-    if (hit) scored.push({ entry, score });
+  const queryTokens = tokenize(q);
+  if (!queryTokens.length) return [];
+  const uniqueQuery = [...new Set(queryTokens)];
+  const qSet = new Set(queryTokens);
+  /** 长查询至少命中两个不同词项，避免只靠「修复」这类通用词被召回 */
+  const minMatched = uniqueQuery.length >= 6 ? 2 : 1;
+  const live = entries.filter((entry) => isLive(entry, now));
+  const docs = live.map((entry) =>
+    tokenize(
+      `${entry.title} ${entry.content} ${(entry.tags || []).join(' ')} ${(entry.facts || []).join(' ')}`
+    )
+  );
+  const scores = bm25(queryTokens, docs);
+  const maxBm25 = scores.reduce((max, n) => Math.max(max, n), 0);
+  const out: RankedHit[] = [];
+  live.forEach((entry, i) => {
+    const docSet = new Set(docs[i]);
+    const matched = uniqueQuery.filter((token) => docSet.has(token)).length;
+    const sim = overlap(qSet, docSet);
+    const hit = (scores[i] > 0 && matched >= minMatched) || sim > 0.12;
+    if (!hit) return;
+    const path = pathHaystack(entry);
+    const pathHit = Boolean(path) && (terms.some((t) => path.includes(t)) || path.includes(q));
+    const tagHit = (entry.tags || []).some((t) => q.includes(t.toLowerCase()));
+    const ageDays = (now - new Date(entry.updatedAt || 0).getTime()) / 86400000;
+    const score = hybridScore({
+      bm25: scores[i],
+      maxBm25,
+      pathHit,
+      tagHit,
+      ageDays: Number.isFinite(ageDays) ? ageDays : 0,
+      uses: entry.uses,
+      pinned: entry.pinned,
+      importance: entry.importance,
+      session: entry.metadata?.kind === 'session',
+    });
+    out.push({ entry, score });
+  });
+  out.sort((a, b) => b.score - a.score || String(b.entry.updatedAt || '').localeCompare(String(a.entry.updatedAt || '')));
+  return out.slice(0, Math.max(1, Math.min(20, Math.round(limit) || 3)));
+}
+
+/** 按任务关键词取少量记忆。空查询不扫全库；单次最多 5 条。 */
+export function retrieve(entries: RagEntry[], query: string, limit = 3, now = Date.now()): RankedHit[] {
+  return rankEntries(entries, query, Math.min(5, limit), now);
+}
+
+export interface ContextInput {
+  /** 当前任务关键词或自然语言描述 */
+  task: string;
+  /** 准备改动的文件 / 目录，用于路径命中 */
+  files?: string[];
+  /** 返回文本的字符预算，默认 900 */
+  budget?: number;
+}
+
+export interface ContextSlice {
+  rules: RagEntry[];
+  pitfalls: RagEntry[];
+  refs: RagEntry[];
+  text: string;
+  chars: number;
+}
+
+function isPitfall(entry: RagEntry): boolean {
+  return (entry.tags || []).some((t) => t === 'lesson' || t === 'bug');
+}
+
+/** 上下文切片单行正文：优先第一条有内容的原子事实，跳过标题和列表符号 */
+function contextBody(entry: RagEntry, max = 64): string {
+  const candidates = [...(entry.facts || []), ...String(entry.content || '').split(/\n+/)];
+  const first = candidates
+    .map((s) => String(s).replace(/^[\s>*\-+•·#]+/, '').trim())
+    .find((s) => s.length >= 12);
+  return clipText(first || entry.content, max);
+}
+
+/**
+ * 一次取回当前任务真正需要的少量记忆：必守规则、相关坑、参考。
+ * 只返回短句和 id，正文交给 memory_get；一次调用替代多轮 memory_search。
+ */
+export function buildContextSlice(entries: RagEntry[], input: ContextInput, now = Date.now()): ContextSlice {
+  const task = String(input.task ?? '').trim();
+  const files = (input.files || []).map((f) => String(f).trim()).filter(Boolean);
+  const budget = Math.min(1500, Math.max(300, Math.round(Number(input.budget) || RAG_CONTEXT_BUDGET)));
+  if (!task && !files.length) {
+    const text = '需要 task 或 files：用当前任务关键词再取一次。';
+    return { rules: [], pitfalls: [], refs: [], text, chars: text.length };
   }
-  scored.sort((a, b) => b.score - a.score);
-  return scored.slice(0, cap);
+  const query = [task, ...files].filter(Boolean).join(' ');
+  const ranked = rankEntries(entries, query, 20, now).map((hit) => hit.entry);
+  const used = new Set<string>();
+  const pick = (predicate: (entry: RagEntry) => boolean, cap = RAG_CONTEXT_PER_SECTION): RagEntry[] => {
+    const out: RagEntry[] = [];
+    for (const entry of ranked) {
+      if (out.length >= cap) break;
+      if (used.has(entry.id) || !predicate(entry)) continue;
+      used.add(entry.id);
+      out.push(entry);
+    }
+    return out;
+  };
+
+  const rules = pick((entry) => !isPitfall(entry) && (entry.pinned || (entry.importance || 0) >= 4));
+  const pitfalls = pick(isPitfall);
+  const refs = pick(() => true);
+
+  const lines: string[] = [];
+  const joined = () => lines.join('\n');
+  const fits = (line: string) => (lines.length ? joined().length + 1 + line.length : line.length) <= budget;
+  const push = (line: string) => {
+    if (!fits(line)) return false;
+    lines.push(line);
+    return true;
+  };
+  const section = (label: string, list: RagEntry[]) => {
+    if (!list.length) return;
+    const rows = list.map((entry) => `- \`${entry.id}\` ${clipText(entry.title, 24)}：${contextBody(entry)}`);
+    if (!fits(`【${label}】\n${rows[0]}`)) return;
+    push(`【${label}】`);
+    for (const row of rows) if (!push(row)) return;
+  };
+  section('必守规则', rules);
+  section('相关坑', pitfalls);
+  section('参考', refs);
+
+  const tail = '够用即停。';
+  while (lines.length && joined().length + 1 + tail.length > budget) lines.pop();
+  while (lines.length && lines[lines.length - 1].startsWith('【')) lines.pop();
+  if (!lines.length) {
+    const text = '没有与当前任务直接相关的记忆。按常驻画像继续，不要扩大检索。';
+    return { rules, pitfalls, refs, text, chars: text.length };
+  }
+  const text = `${joined()}\n${tail}`;
+  return { rules, pitfalls, refs, text, chars: text.length };
 }
 
 export function formatSearch(query: string, hits: RankedHit[]): string {
@@ -247,7 +407,8 @@ export function formatSearch(query: string, hits: RankedHit[]): string {
   const lines = [`检索「${query}」${hits.length} 条：`];
   for (const hit of hits) {
     const e = hit.entry;
-    lines.push(`- \`${e.id}\` **${e.title}**（P${e.importance || 0}） ${clipText(e.content, RAG_SEARCH_CLIP)}`);
+    const body = (e.facts || [])[0] ? clipText((e.facts || [])[0], 120) : clipText(e.content, RAG_SEARCH_CLIP);
+    lines.push(`- \`${e.id}\` **${e.title}**（P${e.importance || 0}） ${body}`);
   }
   lines.push('够用即停。还要正文再 memory_get 一条。');
   return lines.join('\n');

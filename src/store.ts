@@ -15,7 +15,7 @@ import {
   IssueReport,
 } from './clean';
 import { healConflictText, isTombstone, makeTombstone, stringifyEntry } from './memory-merge';
-import { overlap as overlapScore, similarity as similarityScore, tokenize as tokenizeText } from './rank';
+import { bm25, hybridScore, overlap as overlapScore, similarity as similarityScore, tokenize as tokenizeText } from './rank';
 import { MEMORY_TAGS, MemoryDoc, MemoryEntry, MemoryTag, MemoryVersion } from './types';
 
 /** isExpired 的实现挪到了 clean.ts（纯函数可单测），这里保持原导入路径可用 */
@@ -184,6 +184,7 @@ function normalizeEntry(raw: Partial<MemoryEntry>): MemoryEntry {
     space: normalizeSpace(raw.space),
     facts: Array.isArray(raw.facts) && raw.facts.length ? raw.facts.map(String) : extractFacts(content),
     metadata: raw.metadata && typeof raw.metadata === 'object' ? { ...raw.metadata } : undefined,
+    paths: Array.isArray(raw.paths) ? raw.paths.map(String) : undefined,
     expiresAt: raw.expiresAt,
     archived: Boolean(raw.archived),
     isLatest: raw.isLatest !== false,
@@ -210,7 +211,7 @@ export class MemoryStore {
   private touchTimer: NodeJS.Timeout | undefined;
   /** 自己刚写过的文件。监视回放在这几秒内直接忽略，不再整目录重读。 */
   private quietFiles = new Set<string>();
-  private tokenCache = new Map<string, { key: string; tokens: Set<string>; hay: string; title: string }>();
+  private tokenCache = new Map<string, { key: string; tokens: Set<string>; list: string[]; hay: string; title: string }>();
   private _onChange = new vscode.EventEmitter<void>();
   readonly onChange = this._onChange.event;
 
@@ -790,7 +791,7 @@ export class MemoryStore {
   }
 
   /** 标题、检索串和分词按条目版本缓存，重复搜索不再逐条重切字符串 */
-  private packOf(entry: MemoryEntry): { tokens: Set<string>; hay: string; title: string } {
+  private packOf(entry: MemoryEntry): { tokens: Set<string>; list: string[]; hay: string; title: string } {
     const key = `${entry.updatedAt}|${entry.content.length}|${entry.archived ? 1 : 0}`;
     const cached = this.tokenCache.get(entry.id);
     if (cached && cached.key === key) return cached;
@@ -801,10 +802,8 @@ export class MemoryStore {
       `${entry.title} ${entry.content} ${(entry.tags || []).join(' ')} ${(entry.facts || []).join(' ')} ${meta}`
     );
     const title = normalize(entry.title);
-    const tokens = new Set(
-      tokenize(`${entry.title} ${entry.content} ${(entry.tags || []).join(' ')} ${(entry.facts || []).join(' ')}`)
-    );
-    const pack = { key, tokens, hay, title };
+    const list = tokenize(`${entry.title} ${entry.content} ${(entry.tags || []).join(' ')} ${(entry.facts || []).join(' ')}`);
+    const pack = { key, tokens: new Set(list), list, hay, title };
     this.tokenCache.set(entry.id, pack);
     return pack;
   }
@@ -854,27 +853,35 @@ export class MemoryStore {
       return limit < Number.POSITIVE_INFINITY ? pool.slice(0, limit) : pool;
     }
 
-    const scored = pool.map((e) => {
-      let hit = false;
-      let score = 0;
-      const pack = this.packOf(e);
-      const hay = pack.hay;
-      const title = pack.title;
-      for (const t of terms) {
-        if (!hay.includes(t)) continue;
-        hit = true;
-        score += 4;
-        if (title.includes(t)) score += 3;
-        if ((e.tags || []).includes(t)) score += 2;
-      }
+    const packs = pool.map((e) => this.packOf(e));
+    const queryTokens = [...qTokens];
+    const minMatched = queryTokens.length >= 6 ? 2 : 1;
+    const bm25Scores = bm25(queryTokens, packs.map((p) => p.list));
+    const maxBm25 = bm25Scores.reduce((max, n) => Math.max(max, n), 0);
+    const scored = pool.map((e, i) => {
+      const pack = packs[i];
+      const matched = queryTokens.filter((token) => pack.tokens.has(token)).length;
       const sim = overlap(qTokens, pack.tokens);
-      if (sim > 0.12) hit = true;
-      score += sim * 12;
-      if (e.pinned) score += 5;
-      score += e.importance;
+      const hit = (bm25Scores[i] > 0 && matched >= minMatched) || sim > 0.12;
+      const meta = e.metadata || {};
+      const pathHay = [e.source, ...(e.paths || []), meta.paths, meta.path, meta.file, meta.module]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      const pathHit = Boolean(pathHay) && (terms.some((t) => pathHay.includes(t)) || pathHay.includes(q));
+      const tagHit = (e.tags || []).some((t) => q.includes(t.toLowerCase()));
       const ageDays = (now - new Date(e.updatedAt).getTime()) / 86400000;
-      score += Math.max(0, 3 - ageDays / 30); // 90 天内线性衰减
-      score += Math.min(3, e.uses * 0.1);
+      const score = hybridScore({
+        bm25: bm25Scores[i],
+        maxBm25,
+        pathHit,
+        tagHit,
+        ageDays: Number.isFinite(ageDays) ? ageDays : 0,
+        uses: e.uses,
+        pinned: e.pinned,
+        importance: e.importance,
+        session: e.metadata?.kind === 'session',
+      });
       return { e, score, hit };
     });
 

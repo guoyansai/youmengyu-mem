@@ -1,0 +1,30 @@
+{
+  "id": "68358b993e02",
+  "title": "目录、权限与写盘操作的校验约定",
+  "content": "权限判断以 capabilities.list() 返回的 id 为准，菜单 capability 必须与后端登记同名；排障先检查 /api/auth/permissions，再检查 can()。插件目录搬迁需同步应用层 manifest 静态 glob，并用 glob→目录→id 展开做门禁测试。新增写盘 CLI 前先用 lib/data-root-guard.mjs 校验 data-root，避免误写测试目录；episodic 超期判断依据文件名日期。",
+  "tags": [
+    "decision",
+    "lesson"
+  ],
+  "importance": 4,
+  "createdAt": "2026-12-09T01:08:20.834Z",
+  "updatedAt": "2026-12-09T01:08:20.834Z",
+  "source": "ai:consolidate",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "权限判断以 capabilities.list() 返回的 id 为准，菜单 capability 必须与后端登记同名；",
+    "排障先检查 /api/auth/permissions，再检查 can()。",
+    "插件目录搬迁需同步应用层 manifest 静态 glob，并用 glob→目录→id 展开做门禁测试。",
+    "新增写盘 CLI 前先用 lib/data-root-guard.mjs 校验 data-root，避免误写测试目录；",
+    "episodic 超期判断依据文件名日期。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "mergedFrom": "bcf663c92850,90af6b510b41,e7db10e50e9d"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

@@ -7,9 +7,10 @@
   ],
   "importance": 4,
   "createdAt": "2026-12-08T06:23:17.795Z",
-  "updatedAt": "2026-12-08T06:23:17.795Z",
+  "updatedAt": "2026-12-09T01:08:20.838Z",
   "source": "ai:consolidate",
   "uses": 0,
+  "pinned": false,
   "space": "default",
   "facts": [
     "权限目录以 capabilities.list() 返回的 id 为准；",
@@ -20,8 +21,8 @@
     "by": "ai-organizer",
     "mergedFrom": "34eaebd1911b,2f8553a4b82d"
   },
-  "archived": false,
-  "isLatest": true,
+  "archived": true,
+  "isLatest": false,
   "relations": [],
   "versions": []
 }

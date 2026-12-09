@@ -22,15 +22,14 @@ type Renderable = {
   facts?: string[];
 };
 
-/** 把记忆条目渲染为 Markdown 文本块；画像里的条目额外展开事实，正文截短 */
+/** 把记忆条目渲染为 Markdown 文本块；画像里的条目优先用第一条原子事实，正文截短 */
 export function renderEntries(entries: Renderable[], options: { facts?: boolean } = {}): string {
   const lines: string[] = [];
   for (const e of entries) {
     const star = e.pinned ? '⭐ ' : '';
-    lines.push(`- ${star}**${e.title}**（${tagText(e)}·P${e.importance}）: ${clipInject(e.content)}`);
-    if (options.facts && e.facts?.length) {
-      for (const f of e.facts.slice(0, 2)) lines.push(`  - 事实: ${clipInject(f, 80)}`);
-    }
+    const body =
+      options.facts && e.facts?.length ? clipInject(e.facts[0], 88) : clipInject(e.content);
+    lines.push(`- ${star}**${e.title}**（${tagText(e)}·P${e.importance}）: ${body}`);
   }
   return lines.join('\n');
 }
@@ -61,11 +60,10 @@ export function buildInjectBlock(
     '',
     `# 游梦鱼·长记忆 · ${repoName}`,
     '',
-    '> 本区块由「游梦鱼·长记忆」插件自动维护，请勿手动编辑标记对之间内容。',
-    '> AI 助手（Agent / Cline / Copilot / Cursor）在本仓库工作时，必须遵守以下长期记忆与仓库既有规则；能从记忆确定的约定直接执行，不必重复确认。',
+    '> 本区块由插件自动维护，勿手改标记对之间内容。能从记忆确定的事直接做。',
   ];
   if (has && indexRest) {
-    head.push('> 常驻块只保留最高优先短句。其余在检索索引，按执行协议按需取回。', '', REACT_PROTOCOL, '');
+    head.push('> 常驻只留最高优先短句，其余在索引按需取回。', '', REACT_PROTOCOL, '');
   } else {
     head.push('');
   }
@@ -82,7 +80,7 @@ export function buildInjectBlock(
     body.push(
       '## 长期记忆条目',
       '',
-      '检索索引（无正文。缺规则时用 memory_search，再按 id 用 memory_get）：',
+      '检索索引（按主题分桶，只给代表 id。缺规则用 memory_context 或 memory_search）：',
       '',
       renderIndex(laid.index),
       ''

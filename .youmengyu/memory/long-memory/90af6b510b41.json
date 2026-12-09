@@ -7,9 +7,10 @@
   ],
   "importance": 4,
   "createdAt": "2026-12-08T01:55:39.832Z",
-  "updatedAt": "2026-12-08T01:55:39.832Z",
+  "updatedAt": "2026-12-09T01:08:20.840Z",
   "source": "ai:consolidate",
   "uses": 0,
+  "pinned": false,
   "space": "default",
   "facts": [
     "插件目录搬迁后必须同步应用层 manifest 的静态 glob；",
@@ -20,8 +21,8 @@
     "by": "ai-organizer",
     "mergedFrom": "4e9e637a391f,c40bf5e5121d,752e6ae7c52d"
   },
-  "archived": false,
-  "isLatest": true,
+  "archived": true,
+  "isLatest": false,
   "relations": [],
   "versions": []
 }

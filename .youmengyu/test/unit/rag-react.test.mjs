@@ -89,6 +89,64 @@ test('常驻块超过字符预算后只留空正文索引', () => {
   const indexText = rag.renderIndex(laid.index);
   assert.equal(indexText.includes('SENTINEL_BODY'), false);
   assert.match(indexText, /rest1/);
+  assert.match(indexText, /教训（1）/);
+});
+
+test('BM25 让标题与正文都命中的条目排在偶发命中之前', () => {
+  const now = Date.parse('2026-12-01T00:00:00.000Z');
+  const entries = [
+    entry({ id: 'title', title: '发布门禁', content: '发布前必须跑 asaitest', tags: ['workflow'] }),
+    entry({ id: 'body', title: '测试流程', content: '发布门禁之前先跑 lint', tags: ['workflow'] }),
+    entry({ id: 'far', title: '样式约定', content: '缩进两空格', tags: ['preference'] }),
+  ];
+  const hits = rag.retrieve(entries, '发布门禁', 5, now);
+  assert.equal(hits[0].entry.id, 'title');
+  assert.equal(hits.some((h) => h.entry.id === 'far'), false);
+});
+
+test('memory_context 一次返回规则与坑，无关条目和超预算内容被挡掉', () => {
+  const now = Date.parse('2026-12-01T00:00:00.000Z');
+  const long = '这是一条需要长期遵守的约定正文'.repeat(20);
+  const entries = [
+    entry({
+      id: 'gate',
+      title: '发布门禁',
+      content: '发布前必须跑 asaitest',
+      facts: ['发布前必须跑 asaitest'],
+      tags: ['workflow'],
+      importance: 5,
+      pinned: true,
+    }),
+    entry({
+      id: 'pit',
+      title: '打包后侧边栏打不开',
+      content: '先注册视图再读盘',
+      facts: ['先注册视图再读盘，再加载记忆'],
+      tags: ['lesson'],
+      importance: 4,
+    }),
+    entry({ id: 'noise', title: '样式约定', content: long, tags: ['preference'] }),
+  ];
+  const slice = rag.buildContextSlice(entries, { task: '发布打包', files: ['src/extension.ts'], budget: 400 }, now);
+  assert.ok(slice.text.length <= 400, `上下文 ${slice.text.length} 超出预算`);
+  assert.match(slice.text, /必守规则/);
+  assert.match(slice.text, /相关坑/);
+  assert.match(slice.text, /gate/);
+  assert.match(slice.text, /pit/);
+  assert.equal(slice.text.includes('样式约定'), false);
+
+  const many = Array.from({ length: 8 }, (_, i) =>
+    entry({
+      id: `r${i}`,
+      title: `发布约定${i}`,
+      content: long,
+      facts: [long],
+      tags: ['workflow'],
+      importance: 5,
+    })
+  );
+  const tight = rag.buildContextSlice(many, { task: '发布', budget: 300 }, now);
+  assert.ok(tight.text.length <= 300, `紧凑预算 ${tight.text.length} 超出 300`);
 });
 
 test('检索命中相关记忆，并跳过归档、过期和对话流水', () => {
@@ -115,6 +173,10 @@ test('MCP 工具只返回可检索短句，空查询与未知 id 报错', () => 
   write(entry({ id: 'chat', title: '发布门禁对话', content: '不要注入', metadata: { inject: 'skip' } }));
   write({ id: 'gone', title: '已删', deleted: true, content: '墓碑' });
   const ctx = { root, storageRel: 'mem' };
+  assert.equal(mcp.TOOLS.some((tool) => tool.name === 'memory_context'), true);
+  const context = mcp.callTool('memory_context', { task: '发布门禁', files: ['src/extension.ts'] }, ctx);
+  assert.equal(context.isError, undefined);
+  assert.match(context.text, /gate/);
   const found = mcp.callTool('memory_search', { query: '发布门禁', limit: 5 }, ctx);
   assert.equal(found.isError, undefined);
   assert.match(found.text, /gate/);

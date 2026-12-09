@@ -64,6 +64,8 @@ export interface MemoryEntry {
   facts?: string[];
   /** 自定义元数据（模块、负责人、文件等） */
   metadata?: Record<string, string>;
+  /** 该记忆适用的文件或目录 glob，用于按路径检索 */
+  paths?: string[];
   /** 过期时间（ISO）；过期后默认不参与检索与注入 */
   expiresAt?: string;
   /** 归档（遗忘但留档，可恢复） */

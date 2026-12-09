@@ -7,7 +7,7 @@
   ],
   "importance": 3,
   "createdAt": "2026-12-03T02:38:50.247Z",
-  "updatedAt": "2026-12-03T02:38:51.853Z",
+  "updatedAt": "2026-12-09T01:08:20.849Z",
   "source": ".youmengyu/memory/semantic/ruminate.md",
   "uses": 0,
   "pinned": false,
@@ -24,8 +24,8 @@
     "来源": "游梦鱼数字人",
     "文件": ".youmengyu/memory/semantic/ruminate.md"
   },
-  "archived": false,
-  "isLatest": true,
+  "archived": true,
+  "isLatest": false,
   "relations": [],
   "versions": [
     {

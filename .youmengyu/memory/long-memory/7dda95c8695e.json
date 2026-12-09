@@ -1,0 +1,26 @@
+{
+  "id": "7dda95c8695e",
+  "title": "重复失败模式：API 密钥与网络请求错误",
+  "content": "失败记录中反复出现 Invalid User API Key，另有 Network request failed；遇到相同错误时优先核查凭据与网络请求链路，并避免重复无效重试。",
+  "tags": [
+    "lesson"
+  ],
+  "importance": 3,
+  "createdAt": "2026-12-09T01:08:20.847Z",
+  "updatedAt": "2026-12-09T01:08:20.847Z",
+  "source": "ai:consolidate",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "失败记录中反复出现 Invalid User API Key，另有 Network request failed；",
+    "遇到相同错误时优先核查凭据与网络请求链路，并避免重复无效重试。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "mergedFrom": "d9bf416873f5,172354428d1f,a3e708ebcf8f"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

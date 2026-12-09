@@ -22,8 +22,8 @@ AI 编程助手（Copilot / Cursor / Cline / Claude Code / 各类 Agent）每次
 - **侧栏浏览**：按标签分组；QuickPick 快速搜索（`Ctrl+Alt+M`）
 - **Git 提炼**：多选最近提交，一键提炼为记忆草稿（可统一指定空间）
 - **注入生成**：标记对安全写入 `AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.github/copilot-instructions.md`，不动文件其余内容。常驻块有字符预算，雷同条只留一条；其余记忆写成检索索引
-- **按需检索（RAG + ReAct）**：注入块里写明三步——先看常驻规则，缺了再检索，拿到就做。检索工具每次最多 5 条短句
-- **只读 MCP**：激活后向 `.cursor/mcp.json` 与 `.vscode/mcp.json` 注册 `youmengyu-mem`（`memory_search` / `memory_get`）。服务脚本在已忽略的 `.youmengyu/.local/mcp/`，配置只用相对路径
+- **按需检索（RAG + ReAct）**：注入块里写明三步——先看常驻规则，缺了再检索，拿到就做。`memory_context` 按任务和改动文件一次取回规则与坑，单次默认不超过 900 字
+- **只读 MCP**：激活后向 `.cursor/mcp.json` 与 `.vscode/mcp.json` 注册 `youmengyu-mem`（`memory_context` / `memory_search` / `memory_get`）。服务脚本在已忽略的 `.youmengyu/.local/mcp/`，配置只用相对路径
 - **批量导入**：JSON 一键合并（同内容自动去重）；也可多选 `md` / `txt` 文档批量入库并自动事实化
 - **按条目存储**：`<仓库>/.youmengyu/memory/long-memory/<id>.json`，原子写入（tmp+rename）。内容与磁盘一致时不写盘，仓库里的其它文件变动不会把记忆目录刷成一批待提交。命中计数放 `.local/hits.json` 并由嵌套 `.gitignore` 排除
 - **平滑升级**：0.1-0.3 的旧单体 `memories.json`（`.aimemory/` 或 `.youmengyu/` 根）首次启动自动拆成按条目存储，迁移成功后删除旧文件，不留重复数据

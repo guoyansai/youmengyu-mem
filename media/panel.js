@@ -87,10 +87,11 @@
       .replace(/"/g, '&quot;');
   }
 
-  function pips(p) {
-    var out = '';
-    for (var i = 1; i <= 5; i++) out += '<i class="pip' + (i <= p ? ' on' : '') + '"></i>';
-    return out;
+  var TAG_KEY = { '教训': 'lesson', '决策': 'decision', '架构': 'architecture', '偏好': 'preference', 'Bug': 'bug', '工作流': 'workflow', '事实': 'fact', '其他': 'other' };
+  function tagClass(t) { return 'tag t-' + (TAG_KEY[t] || t || 'other'); }
+  function impBadge(p) {
+    p = Math.max(1, Math.min(5, Number(p) || 3));
+    return '<span class="imp i' + p + '" title="重要性 P' + p + '">P' + p + '</span>';
   }
 
   function rowOn(id) {
@@ -101,36 +102,40 @@
     var on = rowOn(r.id);
     var checked = on ? ' checked' : '';
     var pills = '';
-    for (var i = 0; i < r.g.length; i++) pills += '<span class="tag">' + esc(r.g[i]) + '</span>';
+    for (var i = 0; i < r.g.length; i++) pills += '<span class="' + tagClass(r.g[i]) + '">' + esc(r.g[i]) + '</span>';
     var flags = (r.ar ? '<span class="pill">已归档</span>' : '') + (r.ex ? '<span class="pill warn">已过期</span>' : '');
+    var mid = [];
+    if (r.s && r.s !== '默认') mid.push(esc(r.s));
+    if (r.u) mid.push('命中 ' + r.u);
     return '<div class="row' + (r.pin ? ' pinned' : '') + (r.ar ? ' archived' : '') + (on ? ' picked' : '') + '" data-row="' + esc(r.id) + '">' +
       '<input type="checkbox" class="row-sel" data-sel="' + esc(r.id) + '" title="选择"' + checked + '>' +
       '<button type="button" class="row-main" data-act="detail" data-id="' + esc(r.id) + '" title="查看详情">' +
-        '<span class="row-top"><span class="row-title">' + (r.pin ? '⭐ ' : '') + esc(r.t) + '</span>' +
-        '<span class="pips" title="重要性 P' + r.p + '">' + pips(r.p) + '</span></span>' +
+        '<span class="row-top"><span class="row-title">' + esc(r.t) + '</span>' +
+        impBadge(r.p) + '</span>' +
         '<span class="row-snippet">' + esc(r.c) + '</span>' +
         '<span class="row-meta">' + pills + flags +
-          '<span class="meta-item">' + esc(r.s) + '</span>' +
-          '<span class="meta-item">' + r.u + ' 次命中</span>' +
-          '<span class="meta-item">' + esc(r.d) + '</span></span>' +
+          '<span class="meta-item meta-mid">' + mid.join(' · ') + '</span>' +
+          '<span class="meta-item meta-time">' + esc(r.d) + '</span></span>' +
       '</button>' +
       '<div class="row-tools">' +
-        '<button type="button" class="icon' + (r.pin ? ' active' : '') + '" data-act="pin" data-id="' + esc(r.id) + '" title="' + (r.pin ? '取消置顶' : '置顶') + '"><svg class="ic" viewBox="0 0 16 16"><path d="M4.8 2.6h6.4v10.8L8 10.7l-3.2 2.7z"/></svg></button>' +
+        '<button type="button" class="icon' + (r.pin ? ' active' : '') + '" data-act="pin" data-id="' + esc(r.id) + '" title="' + (r.pin ? '取消置顶' : '置顶') + '"><svg class="ic" viewBox="0 0 16 16"><path d="M5.6 2.5h4.8l.6 3.2 1.6 1.7H3.4l1.6-1.7z"/><path d="M8 7.4v5.3"/></svg></button>' +
         '<button type="button" class="icon" data-act="rowMenu" data-id="' + esc(r.id) + '" title="更多操作">···</button>' +
       '</div></div>';
   }
 
+  var EMPTY_DB = '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><ellipse cx="8" cy="3.6" rx="5.4" ry="1.8"/><path d="M2.6 3.6v8.8c0 1 2.4 1.8 5.4 1.8s5.4-.8 5.4-1.8V3.6M2.6 8c0 1 2.4 1.8 5.4 1.8s5.4-.8 5.4-1.8"/></svg>';
+  var EMPTY_SEARCH = '<svg class="ic" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2"/><path d="M10.3 10.3L14 14"/></svg>';
   function emptyHtml() {
     if (emptyKind === 'none') {
-      return '<div class="empty"><div class="empty-icon" aria-hidden="true"></div><div class="empty-title">还没有记忆</div>' +
+      return '<div class="empty"><div class="empty-icon" aria-hidden="true">' + EMPTY_DB + '</div><div class="empty-title">还没有记忆</div>' +
         '<p>把教训、决策和约定存进来，开工时写进 AGENTS.md。</p>' +
         '<button type="button" class="btn primary" data-act="add">新建记忆</button></div>';
     }
     if (emptyKind === 'view') {
-      return '<div class="empty"><div class="empty-icon" aria-hidden="true"></div><div class="empty-title">该视图下暂无记忆</div>' +
+      return '<div class="empty"><div class="empty-icon" aria-hidden="true">' + EMPTY_SEARCH + '</div><div class="empty-title">该视图下暂无记忆</div>' +
         '<p>试试打开「显示已归档」，或新建一条记忆。</p></div>';
     }
-    return '<div class="empty"><div class="empty-icon" aria-hidden="true"></div><div class="empty-title">没有匹配的记忆</div>' +
+    return '<div class="empty"><div class="empty-icon" aria-hidden="true">' + EMPTY_SEARCH + '</div><div class="empty-title">没有匹配的记忆</div>' +
       '<p>换个关键词，或清空标签 / 空间筛选再试。</p></div>';
   }
 

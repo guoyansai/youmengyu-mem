@@ -1,0 +1,25 @@
+{
+  "id": "aaea64c04f93",
+  "title": "记忆面板列表交互回归测试",
+  "content": "记忆面板列表、打开回退与外壳交互的变更应分别由单元测试覆盖，确保重新设计列表或相关按钮后，列表操作和打开流程仍正常。",
+  "tags": [
+    "workflow"
+  ],
+  "importance": 3,
+  "createdAt": "2026-12-08T11:11:36.346Z",
+  "updatedAt": "2026-12-08T11:11:36.346Z",
+  "source": "ai:git 64bd4c32a6db..92a42817af45",
+  "uses": 0,
+  "space": "default",
+  "facts": [
+    "记忆面板列表、打开回退与外壳交互的变更应分别由单元测试覆盖，确保重新设计列表或相关按钮后，列表操作和打开流程仍正常。"
+  ],
+  "metadata": {
+    "by": "ai-organizer",
+    "lane": "free"
+  },
+  "archived": false,
+  "isLatest": true,
+  "relations": [],
+  "versions": []
+}

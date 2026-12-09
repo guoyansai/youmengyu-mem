@@ -4,7 +4,7 @@
  */
 import * as fs from 'fs';
 import * as path from 'path';
-import { formatGet, formatSearch, RagEntry, retrieve } from './rag-react';
+import { buildContextSlice, formatGet, formatSearch, RagEntry, retrieve } from './rag-react';
 
 export interface MemoryContext {
   root: string;
@@ -25,6 +25,24 @@ const cache = new Map<string, CacheSlot>();
 
 export const TOOLS = [
   {
+    name: 'memory_context',
+    description:
+      '按当前任务和要改的文件一次取回少量必守规则、相关坑与参考（默认 ≤900 字）。优先用它替代多次 memory_search。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task: { type: 'string', description: '当前任务关键词或一句话描述' },
+        files: {
+          type: 'array',
+          items: { type: 'string' },
+          description: '准备改动或正在读的文件、目录，用于路径命中',
+        },
+        budget: { type: 'number', description: '返回字符预算，300 到 1500，默认 900' },
+      },
+      required: ['task'],
+    },
+  },
+  {
     name: 'memory_search',
     description: '按当前任务关键词检索本仓库的记忆，最多 5 条短句。常驻规则已够用时不要调用，不要空查询。',
     inputSchema: {
@@ -42,7 +60,7 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'string', description: '记忆 id，来自 memory_search 或检索索引' },
+        id: { type: 'string', description: '记忆 id，来自 memory_context、memory_search 或检索索引' },
       },
       required: ['id'],
     },
@@ -67,7 +85,9 @@ function toEntry(raw: unknown): RagEntry | undefined {
     facts: Array.isArray(row.facts) ? row.facts.map(String) : [],
     updatedAt: row.updatedAt ? String(row.updatedAt) : undefined,
     uses: Number(row.uses) || 0,
+    source: row.source ? String(row.source) : undefined,
     metadata: row.metadata && typeof row.metadata === 'object' ? row.metadata : undefined,
+    paths: Array.isArray(row.paths) ? row.paths.map(String) : undefined,
     archived: Boolean(row.archived),
     expiresAt: row.expiresAt ? String(row.expiresAt) : undefined,
   };
@@ -112,6 +132,15 @@ export function loadEntries(ctx: MemoryContext): RagEntry[] {
 
 export function callTool(name: string, args: Record<string, unknown>, ctx: MemoryContext): ToolReply {
   const entries = loadEntries(ctx);
+  if (name === 'memory_context') {
+    const task = String(args.task ?? '').trim();
+    const files = Array.isArray(args.files) ? args.files.map(String) : [];
+    if (!task && !files.length) {
+      return { text: '需要 task 或 files。用当前任务关键词再取一次，不要空查全库。', isError: true };
+    }
+    const budget = Math.round(Number(args.budget) || 0) || undefined;
+    return { text: buildContextSlice(entries, { task, files, budget }).text };
+  }
   if (name === 'memory_search') {
     const query = String(args.query ?? '').trim();
     if (!query) return { text: '需要 query。用当前任务的关键词，不要空查全库。', isError: true };

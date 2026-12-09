@@ -2,7 +2,7 @@
   "name": "youmengyu-mem",
   "displayName": "游梦鱼·长记忆 (AI Memory for Git Repos)",
   "description": "给每个 Git 仓库一份可长期积累、可注入 AI 编程助手的本地长记忆。安装后记住对话、抽出规则、把短记忆写进 AGENTS.md，对照代码风格并起草提交说明，减少重复交代和 token。",
-  "version": "0.21.0",
+  "version": "0.22.0",
   "publisher": "youmengyu-mem",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -285,6 +285,39 @@
       }
     },
     "languageModelTools": [
+      {
+        "name": "youmengyu_memory_context",
+        "tags": [
+          "memory"
+        ],
+        "toolReferenceName": "memoryContext",
+        "displayName": "按任务取仓库记忆",
+        "modelDescription": "按当前任务和要改的文件一次取回少量必守规则、相关坑与参考（默认不超过 900 字）。优先用它替代多次搜索。",
+        "icon": "$(list-selection)",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "task": {
+              "type": "string",
+              "description": "当前任务关键词或一句话描述"
+            },
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "准备改动或正在读的文件、目录"
+            },
+            "budget": {
+              "type": "number",
+              "description": "返回字符预算，300 到 1500，默认 900"
+            }
+          },
+          "required": [
+            "task"
+          ]
+        }
+      },
       {
         "name": "youmengyu_memory_search",
         "tags": [

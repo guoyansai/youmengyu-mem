@@ -299,11 +299,20 @@ function registerMemoryTools(
   out: vscode.OutputChannel
 ): void {
   try {
-    const answer = (name: 'memory_search' | 'memory_get', input: Record<string, unknown>) => {
+    const answer = (name: 'memory_context' | 'memory_search' | 'memory_get', input: Record<string, unknown>) => {
       if (!store.ready || !store.workspaceRoot) return '请先打开一个工作区。';
       return callTool(name, input, { root: store.workspaceRoot, storageRel: store.storageFileRel }).text;
     };
     context.subscriptions.push(
+      vscode.lm.registerTool('youmengyu_memory_context', {
+        prepareInvocation() {
+          return { invocationMessage: '按任务取仓库记忆' };
+        },
+        invoke(options) {
+          const text = answer('memory_context', (options.input || {}) as Record<string, unknown>);
+          return new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
+        },
+      }),
       vscode.lm.registerTool('youmengyu_memory_search', {
         prepareInvocation() {
           return { invocationMessage: '检索仓库记忆' };

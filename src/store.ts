@@ -16,6 +16,7 @@ import {
 } from './clean';
 import { healConflictText, isTombstone, makeTombstone, stringifyEntry } from './memory-merge';
 import { bm25, hybridScore, overlap as overlapScore, similarity as similarityScore, tokenize as tokenizeText } from './rank';
+import { computeStaleness } from './rag-react';
 import { MEMORY_TAGS, MemoryDoc, MemoryEntry, MemoryTag, MemoryVersion } from './types';
 
 /** isExpired 的实现挪到了 clean.ts（纯函数可单测），这里保持原导入路径可用 */
@@ -882,7 +883,14 @@ export class MemoryStore {
         importance: e.importance,
         session: e.metadata?.kind === 'session',
       });
-      return { e, score, hit };
+      // 时效性降权：P5 置顶不碰；stale 轻度降权；missing 大幅降权
+      const staleness = computeStaleness(e);
+      let adjusted = score;
+      if (!e.pinned && (e.importance || 0) < 5) {
+        if (staleness === 'stale') adjusted *= 0.8;
+        if (staleness === 'missing') adjusted *= 0.3;
+      }
+      return { e, score: adjusted, staleness, hit };
     });
 
     if (hasQuery) {

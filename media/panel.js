@@ -30,6 +30,19 @@
   var timer = null;
   var toastTimer = null;
 
+  /* ---------- 响应式档位：根据 webview 宽度切换 narrow / side / wide ---------- */
+  function applyTier() {
+    try {
+      if (!document.body) return;
+      var w = window.innerWidth || 402;
+      var cls = w < 380 ? 'tier-narrow' : w > 820 ? 'tier-wide' : 'tier-side';
+      document.body.classList.remove('tier-narrow', 'tier-side', 'tier-wide');
+      document.body.classList.add(cls);
+    } catch (_) { /* node VM 里 document.body 还没就绪时跳过 */ }
+  }
+  applyTier();
+  window.addEventListener && window.addEventListener('resize', applyTier);
+
   /* ---------- 标签页：全部页面都在这个视图里切换，不另开窗口 ---------- */
   var curTab = 'memory';
   var PAGE = {

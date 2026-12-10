@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { clipInject } from './memory-merge';
-import { layoutRag, RAG_RESIDENT_BUDGET, REACT_PROTOCOL, renderIndex } from './rag-react';
+import { buildPathRoutes, layoutRag, RAG_RESIDENT_BUDGET, REACT_PROTOCOL, renderIndex } from './rag-react';
 import { MemoryStore } from './store';
 import { MemoryEntry, TAG_LABEL } from './types';
 
@@ -87,7 +87,19 @@ export function buildInjectBlock(
     );
   }
   if (!has) body.push('（暂无记忆条目）');
-  return [...head, ...body, MARK_END].join('\n');
+  let block = [...head, ...body, MARK_END].join('\n');
+  // 在预算有余量时追加路径路由表——让 Agent 打开文件直接命中相关规则
+  if (indexRest && block.length < budget + 200) {
+    const allEntries = [...laid.profile, ...laid.dynamic, ...laid.rest, ...laid.index];
+    const routes = buildPathRoutes(allEntries, 6);
+    if (routes && routes.length > 40) {
+      const routeSection = `\n## 路径路由（改文件自动命中）\n${routes}\n`;
+      if (block.length + routeSection.length < budget + 300) {
+        block = [...head, ...body.slice(0, -1), routeSection.trim(), MARK_END].join('\n');
+      }
+    }
+  }
+  return block;
 }
 
 /** 在目标文件中更新标记对之间的内容，保留其余部分。内容没变则不写盘 */

@@ -3,6 +3,7 @@
  * 常驻块只留最高优先短句（类似核心记忆）；其余只给 id 索引。
  * Agent 按 ReAct：先看常驻规则，缺了再 memory_search / memory_get，拿到就停。
  */
+import * as path from 'node:path';
 import { bm25, hybridScore, similarity, tokenize, overlap } from './rank';
 
 /** 画像 + 动态正文的字符预算。超出的条目改走检索索引。 */
@@ -213,7 +214,126 @@ export function layoutRag(sections: RagSections, budget = RAG_RESIDENT_BUDGET, i
   return { profile, dynamic, rest: [], index };
 }
 
-/** 索引主题桶：常驻长度不再随条目数线性增长 */
+export interface PathableEntry {
+  id: string;
+  title: string;
+  content?: string;
+  tags?: string[];
+  pinned?: boolean;
+  importance?: number;
+  uses?: number;
+  updatedAt?: string;
+  metadata?: Record<string, string>;
+  paths?: string[];
+  expiresAt?: string;
+  source?: string;
+}
+
+/** 路径线索：metadata.paths + 正文中的相对路径 + source 字段 */
+export function extractPathHints(entry: PathableEntry): string[] {
+  const meta = entry.metadata || {};
+  const parts = new Set<string>();
+  (entry.paths || []).forEach((p) => parts.add(p));
+  if (meta.paths) String(meta.paths).split(',').forEach((p) => parts.add(p.trim()));
+  if (meta.file) parts.add(String(meta.file));
+  if (meta.module) parts.add(String(meta.module));
+  if (entry.source) {
+    const m = entry.source.match(/(\.\/[^,;\s]+|[A-Za-z][\w\-/.]+(?:\.ts|\.js|\.json|\.md|\.html))/g);
+    if (m) m.forEach((s) => parts.add(s));
+  }
+  const text = `${entry.title} ${entry.content}`;
+  const paths = text.match(/(?:src|media|assets|scripts|\.vscode|\.cursor|\.youmengyu|node_modules)?\/[A-Za-z0-9_\-.]+(?:\/[A-Za-z0-9_\-.]+)*\.(?:ts|js|json|md|html|css|mjs|sh|yml|yaml|toml|lock)/g);
+  if (paths) paths.forEach((p) => parts.add(p));
+  return [...parts];
+}
+
+/**
+ * 路径路由表：从 paths/metadata.paths/正文中抽取的 glob → 代表 id 映射。
+ * 每桶最多 1 条（P5 置顶优先，其次最高命中），避免常驻块再次膨胀。
+ * 目标：让 Agent 打开某个文件时直接命中相关规则，无需关键词猜测。
+ */
+export function buildPathRoutes(entries: PathableEntry[], limit = 8): string {
+  const buckets = new Map<string, PathableEntry[]>();
+  for (const entry of entries) {
+    if (entry.pinned && (entry.importance || 0) >= 5) continue; // P5 置顶已经在画像里，路由表让给 P4/P3 的路径规则
+    const hints = extractPathHints(entry);
+    for (const hint of hints) {
+      // 把 hint 归到「按目录前缀」桶，例如 src/rag-react.ts → src/
+      const parts = hint.split('/').filter(Boolean);
+      if (parts.length < 2) continue;
+      const bucket = `${parts[0]}/`;
+      if (!buckets.has(bucket)) buckets.set(bucket, []);
+      buckets.get(bucket)!.push(entry);
+    }
+  }
+  // 每桶保留一个代表：P4+ 置顶 → 命中最高 → 最近
+  const routes: string[] = [];
+  const sortedBuckets = [...buckets.entries()].sort((a, b) => b[1].length - a[1].length);
+  for (const [prefix, list] of sortedBuckets) {
+    if (routes.length >= limit) break;
+    list.sort((a, b) =>
+      Number(!!b.pinned) - Number(!!a.pinned) ||
+      (b.importance || 0) - (a.importance || 0) ||
+      (b.uses || 0) - (a.uses || 0) ||
+      String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''))
+    );
+    const rep = list[0];
+    routes.push(`- \`${prefix}*\` → \`${rep.id}\` ${clipText(rep.title, 22)}`);
+  }
+  return routes.join('\n');
+}
+
+/**
+ * 时效性校验：条目里引用的文件是否还存在。
+ * 返回 fresh / stale / missing 三档；调用方决定要不要降级。
+ */
+export type Staleness = 'fresh' | 'stale' | 'missing';
+export function computeStaleness(entry: PathableEntry, fsRoot?: string): Staleness {
+  const ver = entry.metadata?.lastVerifiedAt;
+  if (ver && Date.now() - Date.parse(ver) < 7 * 86400000) return 'fresh'; // 最近 7 天人工验过
+  // 过期规则
+  if (entry.expiresAt && Date.parse(entry.expiresAt) < Date.now()) return 'missing';
+  // 文件路径漂移——没有 fsRoot 就只能靠时间
+  if (!fsRoot) {
+    const age = Date.now() - Date.parse(String(entry.updatedAt || ''));
+    if (age > 180 * 86400000 && (entry.importance || 0) < 5) return 'stale';
+    return 'fresh';
+  }
+  const hints = extractPathHints(entry).slice(0, 5);
+  if (!hints.length) return 'fresh';
+  let missing = 0;
+  for (const hint of hints) {
+    try {
+      const target = hint.startsWith('.') ? hint : hint;
+      // 仅校验 src/ scripts/ media/ package.json 这些高频路径
+      const ok = hint.match(/^(src|media|scripts|\.vscode|\.cursor|\.youmengyu|package\.json|README)/);
+      if (!ok) continue;
+      const full = path.join(fsRoot, target);
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-var-requires
+        const fsMod = require('node:fs') as typeof import('node:fs');
+        if (!fsMod.existsSync(full)) missing++;
+      } catch {
+        /* ignore */
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  if (missing === 0) return 'fresh';
+  if (missing >= Math.ceil(hints.length / 2)) return 'missing';
+  return 'stale';
+}
+
+/**
+ * 注入块里渲染路径路由：直接让 Agent "改 src/* 就先看 id1"。
+ * 和主题桶索引二选一或并排，取决于字符预算。
+ */
+export function renderPathRoutes(entries: PathableEntry[], limit = 8): string {
+  const text = buildPathRoutes(entries, limit);
+  if (!text) return '';
+  return `## 路径路由（改文件自动命中）\n${text}`;
+}
 const INDEX_TOPICS: { tag: string; label: string }[] = [
   { tag: 'lesson', label: '教训' },
   { tag: 'decision', label: '决策' },

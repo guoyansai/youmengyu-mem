@@ -1419,6 +1419,9 @@ export function renderHtml(
     --r-lg: 12px;
     --r-md: 9px;
     --r-sm: 7px;
+    --tier: side;           /* narrow | side | wide — 由 JS 或媒体查询覆写 */
+    --maxw: 680px;          /* 内容宽 */
+    --drawer-w: 540px;      /* 抽屉宽 */
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; }
@@ -1449,9 +1452,9 @@ export function renderHtml(
   .tab.on { background: var(--surface); color: var(--fg); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
   .tab .ic { width: 13px; height: 13px; opacity: .85; }
 
-  /* ---------- 页面骨架：居中限宽，宽面板也不散架 ---------- */
+  /* ---------- 页面骨架：响应式，宽面板也不散架 ---------- */
   .app, .page {
-    flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: 680px;
+    flex: 1; min-height: 0; overflow: auto; width: 100%; max-width: var(--maxw);
     margin: 0 auto; padding: 0 10px 14px;
   }
   .app { display: flex; flex-direction: column; padding-bottom: 10px; }
@@ -1807,11 +1810,21 @@ export function renderHtml(
   }
   .overlay.show { opacity: 1; pointer-events: auto; }
   .drawer {
-    width: min(540px, 100%); height: 100%; overflow: auto; background: var(--surface); border-left: 1px solid var(--line);
-    padding: 15px 17px 26px; transform: translateX(18px); transition: transform .2s ease;
+    width: min(var(--drawer-w), 100%); height: 100%; overflow: auto; background: var(--surface);
+    border-left: 1px solid var(--line); border-radius: 0;
+    padding: 15px 17px 26px; transform: translateX(18px); transition: transform .22s ease;
     box-shadow: -18px 0 40px rgba(0,0,0,.3);
   }
   .overlay.show .drawer { transform: none; }
+
+  /* ====== 窄侧栏：抽屉改底部 sheet ====== */
+  body.tier-narrow .overlay { justify-content: stretch; align-items: flex-end; }
+  body.tier-narrow .drawer {
+    width: 100%; max-width: 100%; height: min(86vh, 640px); border-radius: 14px 14px 0 0;
+    border-left: none; border-top: 1px solid var(--line); transform: translateY(22px);
+    box-shadow: 0 -12px 34px rgba(0,0,0,.32);
+  }
+  body.tier-narrow .overlay.show .drawer { transform: none; }
   .drawer-head {
     display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
     margin-bottom: 13px; padding-bottom: 11px; border-bottom: 1px solid var(--line);
@@ -1898,23 +1911,58 @@ export function renderHtml(
   ::-webkit-scrollbar-thumb { background: rgba(128,128,128,.24); border-radius: 4px; }
   ::-webkit-scrollbar-thumb:hover { background: rgba(128,128,128,.4); }
 
-  /* 侧边栏窄视图（WebviewView 常驻约 280~380px） */
-  @media (max-width: 420px) {
-    .app, .page { padding: 0 8px 12px; }
-    .tabs { padding: 7px 8px 6px; }
-    .topbar { padding: 10px 0 7px; gap: 6px; }
-    .topbar h1 { font-size: 12.5px; }
+  /* ====== 响应式三档：tier-narrow（<380px）/ tier-side（380-820px）/ tier-wide（>820px） ====== */
+  @media (max-width: 379px) {
+    :root { --maxw: 100%; --drawer-w: 100%; }
+    .app, .page { padding: 0 6px 12px; }
+    .tabs { padding: 6px 6px 5px; }
+    .tab-group { max-width: 100%; }
+    .topbar { padding: 8px 0 6px; gap: 5px; }
+    .topbar h1 { font-size: 12px; letter-spacing: 0; }
     .summary { font-size: 10px; }
-    .mem-tools { gap: 6px; }
-    .btn { padding: 4px 9px; font-size: 11px; }
-    .search { height: 30px; }
-    .sec { padding: 10px 11px; }
-    .sec-head { margin-bottom: 9px; }
-    .row { gap: 6px; padding: 0 4px; }
-    .row-tools { gap: 0; }
+    .mem-tools { gap: 5px; }
+    .btn { padding: 3px 7px; font-size: 11px; }
+    .ai-organize { padding: 3px 9px !important; }
+    .search { height: 28px; padding: 0 5px 0 7px; }
+    .chips { gap: 5px; padding-bottom: 8px; }
+    .chip { padding: 3px 8px; font-size: 10.5px; }
+    .sec { padding: 9px 10px; }
+    .row { gap: 5px; padding: 0 3px; }
+    .row-title { font-size: 12px; }
+    .row-snippet { font-size: 11px; }
+    .row-meta .meta-time { display: none; }
+    .row-meta .meta-item.meta-mid { flex: 1; }
     .row-tools .icon { width: 20px; height: 20px; }
-    .drawer { padding: 13px 13px 22px; }
+    .foot { font-size: 9.5px; gap: 6px; }
     .foot-bit.hint { display: none; }
+    .page h2 { font-size: 11.5px; }
+    .page-title h1 { font-size: 12.5px; }
+  }
+  /* narrow 时 tier-narrow 由 JS 自动添加 body class，让底部 sheet 生效 */
+
+  @media (min-width: 380px) and (max-width: 820px) {
+    /* tier-side：设计令牌默认值，不改 */
+  }
+
+  @media (min-width: 821px) {
+    :root { --maxw: 920px; --drawer-w: 640px; }
+    .app, .page { padding: 0 14px 18px; }
+    .topbar { padding-top: 14px; }
+    .topbar h1 { font-size: 14px; }
+    .search { height: 34px; }
+    .chips { padding-bottom: 10px; }
+    .btn { padding: 5px 12px; font-size: 12px; }
+    .row { padding: 0 10px; }
+    .row-title { font-size: 13px; }
+    .row-snippet { font-size: 12px; }
+    .row-meta { margin-top: 2px; }
+    .row-meta .meta-mid { flex: 1; }
+    .foot { font-size: 10.5px; }
+    .foot-bit.hint { display: inline-flex; }
+    .page-title { padding-top: 14px; }
+    .page-title h1 { font-size: 15px; }
+    .page h2 { font-size: 13px; }
+    .sec { padding: 14px 15px; margin-bottom: 12px; }
   }
 </style>
 </head>

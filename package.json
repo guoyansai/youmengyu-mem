@@ -2,7 +2,7 @@
   "name": "youmengyu-mem",
   "displayName": "游梦鱼·长记忆 (AI Memory for Git Repos)",
   "description": "给每个 Git 仓库一份可长期积累、可注入 AI 编程助手的本地长记忆。安装后记住对话、抽出规则、把短记忆写进 AGENTS.md，对照代码风格并起草提交说明，减少重复交代和 token。",
-  "version": "0.22.0",
+  "version": "0.23.0",
   "publisher": "youmengyu-mem",
   "license": "MIT",
   "icon": "media/icon.png",
